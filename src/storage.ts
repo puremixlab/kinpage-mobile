@@ -1,8 +1,10 @@
 import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { Feed } from './feed-format.ts';
+import { migratePublicationQueue } from './publication-queue.ts';
 
-export type Target = { desktopOrigin: string; siteId: string; siteName: string };
+export { beginPublication } from './publication-queue.ts';
+
 export type Draft = {
   id: string;
   title: string;
@@ -13,6 +15,7 @@ export type Draft = {
   siteName: string | null;
   cid: string | null;
   publishedAt: number | null;
+  sharedPublication: 'pending' | 'accepted' | 'blocked' | null;
 };
 export type DraftSummary = Omit<Draft, 'content'> & { preview: string };
 export type Subscription = { id: string; title: string; url: string; refreshedAt: number };
@@ -31,8 +34,13 @@ export type ReadingFilter = 'all' | 'unread' | 'starred';
 export async function initializeStorage(db: SQLiteDatabase) {
   db.execSync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   const version = db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
-  if (version === 1) return;
-  if (version !== 0) throw new Error('Unsupported Kinpage database');
+  if (version === 2) return;
+  if (version === 0) createStorage(db);
+  else if (version !== 1) throw new Error('Unsupported Kinpage database');
+  migratePublicationQueue(db);
+}
+
+function createStorage(db: SQLiteDatabase) {
   db.withTransactionSync(() => {
     db.execSync(`
       CREATE TABLE drafts (
@@ -72,10 +80,20 @@ export async function initializeStorage(db: SQLiteDatabase) {
   });
 }
 
+const sharedPublicationStatus = `
+  CASE
+    WHEN p.operationId IS NULL THEN NULL
+    WHEN p.snapshot IS NOT NULL THEN 'accepted'
+    WHEN p.blockedCode IS NOT NULL THEN 'blocked'
+    ELSE 'pending'
+  END AS sharedPublication`;
+
 export function listDrafts(db: SQLiteDatabase): DraftSummary[] {
   return db.getAllSync(`
-    SELECT id, title, substr(content, 1, 180) AS preview, updatedAt, desktopOrigin, siteId, siteName, cid, publishedAt
-    FROM drafts ORDER BY updatedAt DESC, id
+    SELECT d.id, d.title, substr(d.content, 1, 180) AS preview, d.updatedAt, d.desktopOrigin,
+           d.siteId, d.siteName, d.cid, d.publishedAt, ${sharedPublicationStatus}
+    FROM drafts AS d LEFT JOIN publish_intents AS p ON p.draftId = d.id
+    ORDER BY d.updatedAt DESC, d.id
   `);
 }
 
@@ -86,7 +104,10 @@ export function createDraft(db: SQLiteDatabase, title = '', content = ''): strin
 }
 
 export function getDraft(db: SQLiteDatabase, id: string): Draft | null {
-  return db.getFirstSync<Draft>('SELECT * FROM drafts WHERE id = ?', id);
+  return db.getFirstSync<Draft>(`
+    SELECT d.*, ${sharedPublicationStatus} FROM drafts AS d
+    LEFT JOIN publish_intents AS p ON p.draftId = d.id WHERE d.id = ?
+  `, id);
 }
 
 export function editDraft(db: SQLiteDatabase, id: string, title: string, content: string): number {
@@ -100,14 +121,13 @@ export function editDraft(db: SQLiteDatabase, id: string, title: string, content
 }
 
 export function deleteDraft(db: SQLiteDatabase, id: string) {
-  db.runSync('DELETE FROM drafts WHERE id = ?', id);
-}
-
-export function beginPublication(db: SQLiteDatabase, id: string, target: Target): boolean {
-  return db.runSync(
-    'UPDATE drafts SET desktopOrigin = ?, siteId = ?, siteName = ?, updatedAt = ? WHERE id = ? AND siteId IS NULL',
-    target.desktopOrigin, target.siteId, target.siteName, Date.now(), id,
-  ).changes === 1;
+  const result = db.runSync(`
+    DELETE FROM drafts WHERE id = ? AND NOT EXISTS (
+      SELECT 1 FROM publish_intents WHERE draftId = drafts.id AND snapshot IS NULL AND blockedCode IS NULL
+    )`, id);
+  if (result.changes === 0 && getDraft(db, id)?.sharedPublication === 'pending') {
+    throw new Error('Draft is awaiting the desktop receipt');
+  }
 }
 
 export function endPublication(db: SQLiteDatabase, id: string, cid: string) {

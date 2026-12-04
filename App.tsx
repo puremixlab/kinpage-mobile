@@ -11,6 +11,8 @@ import { DesktopScreen, SettingsScreen } from './src/desktop-screens';
 import { DraftScreen } from './src/draft-screen';
 import { MotionProvider } from './src/motion';
 import { PublicationScreen } from './src/publication-screen';
+import { PublicationTaskScreen } from './src/publication-task-screen';
+import { PublicationTasksScreen } from './src/publication-tasks-screen';
 import { ArticleScreen, SubscribeScreen, SubscriptionsScreen } from './src/reader-screens';
 import { ReadingScreen } from './src/reading-screen';
 import type { Routes, Tabs } from './src/routes';
@@ -90,6 +92,8 @@ function Kinpage() {
               <Stack.Screen name="Home" component={Home} options={{ headerShown: false }} />
               <Stack.Screen name="Draft" component={DraftScreen} options={{ title: copy.draft }} />
               <Stack.Screen name="Publish" component={PublicationScreen} options={{ title: copy.publish }} />
+              <Stack.Screen name="PublicationTasks" component={PublicationTasksScreen} options={{ title: copy.publishTasks }} />
+              <Stack.Screen name="PublicationTask" component={PublicationTaskScreen} options={{ title: copy.publishTask }} />
               <Stack.Screen name="Article" component={ArticleScreen} options={{ title: copy.article }} />
               <Stack.Screen name="Subscribe" component={SubscribeScreen} options={{ title: copy.addFeed }} />
               <Stack.Screen name="Subscriptions" component={SubscriptionsScreen} options={{ title: copy.manageFeeds }} />

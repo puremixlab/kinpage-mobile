@@ -1,5 +1,6 @@
 import { getLocales } from 'expo-localization';
 import { MobileError } from './network.ts';
+import type { Draft } from './storage';
 
 const en = {
   appName: 'Kinpage',
@@ -13,26 +14,37 @@ const en = {
   shareText: 'Share Markdown', openArticle: 'Open published article', removeDraft: 'Remove local copy',
   removeDraftBody: 'This removes the copy from this device. An uploaded or published article stays on the desktop.',
   duplicateDraft: 'Copy to a new draft', cancel: 'Cancel', remove: 'Remove', back: 'Back',
-  publish: 'Publish to IPFS', continuePublish: 'Retry publication', confirmPublish: 'Publish article?',
-  publishNotice: 'The desktop will save this article and publish the site to IPFS. Anyone can read the published site.',
+  publish: 'Publish', continuePublish: 'Retry publication', confirmPublish: 'Publish article?',
+  publishNotice: 'The desktop will save this article and publish it on the selected site. The published article is public.',
   chooseSite: 'Choose a site', selectedSite: 'Publishing to', noSites: 'No available sites',
-  noSitesBody: 'Create an active site with IPNS publishing enabled in Kinpage on your desktop.',
+  noSitesBody: 'Set up publishing for a site in Kinpage on your desktop.',
   publishing: 'Publishing from the desktop…', publicationDone: 'Article published',
   shareLink: 'Share link', configureDesktop: 'Set up desktop connection',
   pendingConnection: 'Reconnect to the desktop originally chosen for this article to retry.',
   noConnection: 'Connect your desktop to publish',
+  publishTasks: 'Publish tasks', publishTask: 'Publish task', refreshTasks: 'Refresh',
+  noTasks: 'No publish tasks yet', noTasksBody: 'Tasks from your desktop and phone will appear here.',
+  connectForTasks: 'Connect your desktop to see its publish tasks.',
+  upgradeForTasks: 'Update Kinpage on your desktop to use shared publish tasks.',
+  desktopOffline: 'Desktop offline', desktopOnline: 'Desktop online',
+  awaitingDesktop: 'Waiting for desktop', awaitingReceipt: 'Waiting for desktop confirmation',
+  taskNeedsReview: 'Needs review', taskHosted: 'Hosted', taskId: 'Task ID', taskVerifiedAt: 'Verified', reviewDraft: 'Review draft',
+  taskSource: { desktop: 'Started on desktop', mobile: 'Started on mobile' },
+  taskStatus: {
+    accepted: 'Received by desktop', publishing: 'Publishing', verifying: 'Verifying hosting', completed: 'Completed', failed: 'Failed',
+  },
   addFeed: 'Add subscription', subscriptions: 'Subscriptions', manageFeeds: 'Manage subscriptions',
   refresh: 'Refresh subscriptions', refreshing: 'Refreshing subscriptions', all: 'All', unread: 'Unread', starred: 'Saved',
   noFeeds: 'Find something worth reading', noFeedsBody: 'Add a site or a feed to keep its recent articles available offline.',
   noEntries: 'No articles here', noEntriesBody: 'Refresh your subscriptions or choose another filter.',
-  feedURL: 'Site or feed address', feedHint: 'Enter an HTTPS site, an RSS, Atom or JSON Feed URL, an .eth name, or a Planet address.',
+  feedURL: 'Site or feed address', feedHint: 'Enter an HTTPS site or an RSS, Atom or JSON Feed URL.',
   subscribe: 'Subscribe', following: 'Adding subscription…', removeFeed: 'Remove subscription?',
   removeFeedBody: 'Cached articles and saved items from this subscription will be removed from this device.',
   refreshFailed: (count: number) => `Could not refresh ${count} subscription${count === 1 ? '' : 's'}. Cached articles are still available.`,
   original: 'Open original', noContent: 'This feed only provided a link to the article.',
   untitledEntry: 'Untitled article', saveArticle: 'Save article', unsaveArticle: 'Remove from saved',
   markUnread: 'Mark as unread', markRead: 'Mark as read', noArticle: 'This article is no longer on this device.',
-  desktop: 'Desktop connection', disconnected: 'Set up IPFS publishing', connected: 'Connected',
+  desktop: 'Desktop connection', disconnected: 'Set up your desktop connection', connected: 'Connection saved',
   endpoint: 'Desktop HTTPS address', username: 'Username', password: 'Local API passcode',
   desktopHint: 'Enable Basic authentication in Kinpage’s desktop Local API. Use a trusted HTTPS address that forwards /v0/mobile/ to the Local API.',
   saveConnection: 'Verify and save', checkingConnection: 'Checking desktop connection…',
@@ -52,9 +64,12 @@ const en = {
     auth_required: 'The desktop rejected the username or passcode.',
     auth_disabled: 'Enable Basic authentication in the desktop Local API.',
     desktop_unsupported: 'This endpoint needs a desktop build that supports mobile publishing.',
-    site_unavailable: 'The selected site is no longer available for IPNS publishing.',
+    site_unavailable: 'The selected site is no longer available for publishing.',
     article_conflict: 'The desktop copy has different content. Review it on your desktop before trying again.',
-    publish_failed: 'The desktop could not finish publishing. Check its IPFS node, then retry.',
+    publish_failed: 'The desktop could not finish publishing. Check the desktop and try again.',
+    desktop_mismatch: 'Reconnect to the desktop originally chosen for this publication.',
+    invalid_publication: 'The desktop could not accept this article. Check the draft and target site.',
+    publish_task_missing: 'The desktop could not find this task.',
     desktop_error: 'The desktop could not complete this request.',
   },
   unknownError: 'Something went wrong. Please try again.',
@@ -72,26 +87,37 @@ const zh: typeof en = {
   shareText: '分享 Markdown', openArticle: '打开已发布文章', removeDraft: '移除本地副本',
   removeDraftBody: '这会移除手机上的副本，已上传或已发布的文章仍保留在桌面端。',
   duplicateDraft: '复制为新草稿', cancel: '取消', remove: '移除', back: '返回',
-  publish: '发布到 IPFS', continuePublish: '重试发布', confirmPublish: '确认发布文章？',
-  publishNotice: '桌面端会保存这篇文章并将站点发布到 IPFS。发布后任何人都可以阅读该站点。',
+  publish: '发布', continuePublish: '重试发布', confirmPublish: '确认发布文章？',
+  publishNotice: '桌面端会保存这篇文章并发布到所选站点。发布后，任何人都可以阅读这篇文章。',
   chooseSite: '选择发布站点', selectedSite: '发布至', noSites: '没有可发布的站点',
-  noSitesBody: '请在桌面版邻页创建站点，并为该站点开启 IPNS 发布。',
+  noSitesBody: '请在桌面版邻页为站点配置发布。',
   publishing: '桌面端正在发布…', publicationDone: '文章已发布',
   shareLink: '分享链接', configureDesktop: '设置桌面连接',
   pendingConnection: '请重新连接这篇文章最初选择的桌面端，然后重试。',
   noConnection: '连接桌面端后即可发布',
+  publishTasks: '发布任务', publishTask: '发布任务', refreshTasks: '刷新',
+  noTasks: '还没有发布任务', noTasksBody: '从桌面或手机发起的发布会显示在这里。',
+  connectForTasks: '连接桌面端后即可查看发布任务。',
+  upgradeForTasks: '请升级桌面版邻页以使用共享发布任务。',
+  desktopOffline: '桌面离线', desktopOnline: '桌面在线',
+  awaitingDesktop: '等待桌面上线', awaitingReceipt: '等待桌面确认',
+  taskNeedsReview: '待处理', taskHosted: '已托管', taskId: '任务 ID', taskVerifiedAt: '核验时间', reviewDraft: '查看草稿',
+  taskSource: { desktop: '桌面发起', mobile: '手机发起' },
+  taskStatus: {
+    accepted: '桌面已接收', publishing: '发布中', verifying: '托管核验', completed: '已完成', failed: '失败',
+  },
   addFeed: '添加订阅', subscriptions: '订阅', manageFeeds: '管理订阅',
   refresh: '刷新订阅', refreshing: '正在刷新订阅', all: '全部', unread: '未读', starred: '收藏',
   noFeeds: '把喜欢的文章留在邻页', noFeedsBody: '添加站点或订阅源，将最近的文章保存在本机，随时阅读。',
   noEntries: '这里还没有文章', noEntriesBody: '可以刷新订阅，或切换到其他筛选条件。',
-  feedURL: '站点或订阅地址', feedHint: '支持 HTTPS 站点、RSS、Atom、JSON Feed、.eth 域名和 Planet 地址。',
+  feedURL: '站点或订阅地址', feedHint: '输入 HTTPS 站点或 RSS、Atom、JSON Feed 地址。',
   subscribe: '订阅', following: '正在添加订阅…', removeFeed: '移除此订阅？',
   removeFeedBody: '这个订阅的缓存文章和收藏会从本机移除。',
   refreshFailed: (count: number) => `${count} 个订阅未能刷新，已下载的文章仍可阅读。`,
   original: '打开原文', noContent: '这个订阅源仅提供文章链接。',
   untitledEntry: '无标题文章', saveArticle: '收藏文章', unsaveArticle: '取消收藏',
   markUnread: '标为未读', markRead: '标为已读', noArticle: '这篇文章已从本机移除。',
-  desktop: '桌面连接', disconnected: '设置 IPFS 发布', connected: '已连接',
+  desktop: '桌面连接', disconnected: '设置桌面连接', connected: '已保存连接',
   endpoint: '桌面端 HTTPS 地址', username: '用户名', password: '本地 API 口令',
   desktopHint: '请在桌面版邻页的本地 API 中开启 Basic 认证，并使用将 /v0/mobile/ 转发到本地 API 的可信 HTTPS 地址。',
   saveConnection: '验证并保存', checkingConnection: '正在验证桌面连接…',
@@ -111,9 +137,12 @@ const zh: typeof en = {
     auth_required: '桌面端拒绝了用户名或口令。',
     auth_disabled: '请在桌面端本地 API 中开启 Basic 认证。',
     desktop_unsupported: '请使用支持手机发布的桌面版邻页。',
-    site_unavailable: '所选站点暂时无法通过 IPNS 发布。',
+    site_unavailable: '所选站点当前无法发布。',
     article_conflict: '桌面端已有不同内容，请先在桌面端核对这篇文章。',
-    publish_failed: '桌面端未完成发布，请检查 IPFS 节点后重试。',
+    publish_failed: '桌面端未完成发布，请在桌面端检查后重试。',
+    desktop_mismatch: '请重新连接此次发布原先选择的桌面端。',
+    invalid_publication: '桌面端无法接收这篇文章，请检查草稿和目标站点。',
+    publish_task_missing: '桌面端找不到这条任务。',
     desktop_error: '桌面端未能完成请求。',
   },
   unknownError: '操作失败，请重试。',
@@ -127,6 +156,17 @@ export function errorMessage(error: unknown): string {
     return copy.errors[error.code as keyof typeof copy.errors];
   }
   return copy.unknownError;
+}
+
+export function isPublishedDraft(draft: Pick<Draft, 'cid' | 'publishedAt'>): boolean {
+  return draft.cid !== null || draft.publishedAt !== null;
+}
+
+export function draftStatus(draft: Pick<Draft, 'cid' | 'publishedAt' | 'sharedPublication' | 'siteId'>): string {
+  if (isPublishedDraft(draft)) return copy.published;
+  if (draft.sharedPublication === 'blocked') return copy.taskNeedsReview;
+  if (draft.sharedPublication) return copy.publishTask;
+  return draft.siteId ? copy.pending : copy.draft;
 }
 
 export function formatDate(time: number, long = false): string {

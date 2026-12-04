@@ -1,5 +1,6 @@
 import { useFocusEffect, usePreventRemove } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { randomUUID } from 'expo-crypto';
 import { useSQLiteContext } from 'expo-sqlite';
 import { ArrowUpRight, Check, Monitor, Share2, Upload } from 'lucide-react-native';
 import { useCallback, useRef, useState } from 'react';
@@ -8,6 +9,8 @@ import { getConnection } from './connection-storage';
 import { copy, errorMessage } from './copy';
 import { type Connection, type DesktopSite, listDesktopSites, publishArticle, publishedURL } from './desktop';
 import { openLink } from './markdown';
+import { confirmSharedPublication } from './publication-queue';
+import { getPublishWorkspace } from './publish-tasks';
 import type { Routes } from './routes';
 import { beginPublication, type Draft, endPublication, getDraft } from './storage';
 import { usePalette } from './theme';
@@ -20,6 +23,7 @@ export function PublicationScreen({ navigation, route }: NativeStackScreenProps<
   const [draft, setDraft] = useState<Draft | null>(() => getDraft(db, id));
   const [connection, setConnection] = useState<Connection | null>(null);
   const [sites, setSites] = useState<DesktopSite[]>([]);
+  const [desktopId, setDesktopId] = useState<string | null>(null);
   const [selected, setSelected] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -34,16 +38,25 @@ export function PublicationScreen({ navigation, route }: NativeStackScreenProps<
     setDraft(current);
     setError('');
     setSites([]);
-    setLoading(!current?.cid);
+    setDesktopId(null);
+    if (current?.sharedPublication) {
+      navigation.replace('PublicationTask', { draftId: id });
+      return;
+    }
+    setLoading(!!current && !current.cid);
+    setConnection(null);
+    if (!current) return;
     if (current?.cid) return;
     void (async () => {
       try {
         const conn = await getConnection();
         if (!visible) return;
         setConnection(conn);
-        if (conn && !current?.siteId) {
-          const available = await listDesktopSites(conn);
+        if (conn && !current.siteId) {
+          const workspace = await getPublishWorkspace(conn);
+          const available = workspace ? workspace.sites.filter((site) => site.canPublish) : await listDesktopSites(conn);
           if (!visible) return;
+          setDesktopId(workspace?.desktopId ?? null);
           setSites(available);
           setSelected((existing) => available.find(({ id }) => id === existing)?.id ?? available[0]?.id);
         }
@@ -54,7 +67,7 @@ export function PublicationScreen({ navigation, route }: NativeStackScreenProps<
       }
     })();
     return () => { visible = false; };
-  }, [db, id, siteRequest]));
+  }, [db, id, navigation, siteRequest]));
 
   async function publish(conn: Connection, target: DesktopSite) {
     if (active.current) return;
@@ -78,6 +91,21 @@ export function PublicationScreen({ navigation, route }: NativeStackScreenProps<
     } finally {
       active.current = false;
       setWorking(false);
+    }
+  }
+
+  function confirm(conn: Connection, target: DesktopSite) {
+    if (!desktopId) {
+      void publish(conn, target);
+      return;
+    }
+    try {
+      if (!confirmSharedPublication(db, id, {
+        desktopId, desktopOrigin: conn.origin, siteId: target.id, siteName: target.name,
+      }, randomUUID())) throw new Error('Could not save publication');
+      navigation.replace('PublicationTask', { draftId: id });
+    } catch (cause) {
+      setError(errorMessage(cause));
     }
   }
 
@@ -124,7 +152,7 @@ export function PublicationScreen({ navigation, route }: NativeStackScreenProps<
             if (draft.siteId) void publish(connectionMatch, target);
             else Alert.alert(copy.confirmPublish, copy.publishNotice, [
               { text: copy.cancel, style: 'cancel' },
-              { text: copy.publish, onPress: () => { void publish(connectionMatch, target); } },
+              { text: copy.publish, onPress: () => confirm(connectionMatch, target) },
             ]);
           }} />
       </>}

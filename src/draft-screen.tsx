@@ -2,10 +2,10 @@ import { useFocusEffect, usePreventRemove } from '@react-navigation/native';
 import { useHeaderHeight } from '@react-navigation/elements';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSQLiteContext } from 'expo-sqlite';
-import { ArrowUpRight, CircleCheck, Copy, Share2, Trash2, Upload } from 'lucide-react-native';
+import { ArrowUpRight, CircleCheck, ClipboardList, Copy, Share2, Trash2, Upload } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { Alert, Keyboard, KeyboardAvoidingView, Platform, Share, StyleSheet, Text, TextInput, View } from 'react-native';
-import { copy, errorMessage } from './copy';
+import { copy, draftStatus, errorMessage } from './copy';
 import { publishedURL } from './desktop';
 import { MarkdownBody, openLink } from './markdown';
 import type { Routes } from './routes';
@@ -86,7 +86,8 @@ export function DraftScreen({ navigation, route }: NativeStackScreenProps<Routes
           </View>}
           <IconButton label={copy.shareText} icon={Share2} onPress={shareDraft}
             disabled={!current.title.trim() && !current.content.trim()} />
-          <IconButton label={copy.removeDraft} icon={Trash2} onPress={removeLocalCopy} disabled={saveFailed} />
+          <IconButton label={copy.removeDraft} icon={Trash2} onPress={removeLocalCopy}
+            disabled={saveFailed || current.sharedPublication === 'pending'} />
         </View>
 
         {editable && mode === 'edit' ?
@@ -115,13 +116,15 @@ export function DraftScreen({ navigation, route }: NativeStackScreenProps<Routes
           <Text style={[layout.small, { color: colors.muted }]}>{copy.saved}</Text>
         </View>}
         {!!current.siteName && <Text style={[layout.small, { color: colors.muted }]}>
-          {link ? copy.published : copy.pending} · {current.siteName}
+          {draftStatus(current)} · {current.siteName}
         </Text>}
-        <Button label={link ? copy.openArticle : editable ? copy.publish : copy.continuePublish}
-          icon={link ? ArrowUpRight : Upload} disabled={!link && (saveFailed || !current.title.trim() || !current.content.trim())}
+        <Button label={current.sharedPublication ? copy.publishTask : link ? copy.openArticle : editable ? copy.publish : copy.continuePublish}
+          icon={current.sharedPublication ? ClipboardList : link ? ArrowUpRight : Upload}
+          disabled={!current.sharedPublication && !link && (saveFailed || !current.title.trim() || !current.content.trim())}
           onPress={() => {
             Keyboard.dismiss();
-            if (link) openLink(link);
+            if (current.sharedPublication) navigation.navigate('PublicationTask', { draftId: current.id });
+            else if (link) openLink(link);
             else navigation.navigate('Publish', { id: current.id });
           }} />
         {!editable && <Button label={copy.duplicateDraft} icon={Copy} tone="quiet" onPress={duplicate} />}

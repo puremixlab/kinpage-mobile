@@ -1,10 +1,10 @@
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSQLiteContext } from 'expo-sqlite';
-import { ArrowUpRight, FileText, PenLine, Plus } from 'lucide-react-native';
+import { ArrowUpRight, ClipboardList, FileText, PenLine, Plus } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { copy, errorMessage, formatDate } from './copy';
+import { copy, draftStatus, errorMessage, formatDate, isPublishedDraft } from './copy';
 import type { Routes } from './routes';
 import { createDraft, type DraftSummary, listDrafts } from './storage';
 import { serif, usePalette } from './theme';
@@ -37,12 +37,16 @@ export function WritingScreen() {
   }
 
   return <Screen tab>
-    <FlatList data={items.filter((item) => (item.cid !== null) === (tab === 'published'))}
+    <FlatList data={items.filter((item) => isPublishedDraft(item) === (tab === 'published'))}
       keyExtractor={(item) => item.id} contentContainerStyle={layout.page}
       ListHeaderComponent={
         <>
           <ScreenHeading title={copy.desk} note={formatDate(Date.now(), true)}
-            actions={<Button label={copy.newDraft} icon={Plus} onPress={addDraft} />} />
+            actions={<>
+              <Button label={copy.newDraft} icon={Plus} onPress={addDraft} />
+              <Button label={copy.publishTasks} icon={ClipboardList} tone="quiet"
+                onPress={() => navigation.navigate('PublicationTasks')} />
+            </>} />
           <Segments tabs={[{ id: 'drafts', label: copy.drafts }, { id: 'published', label: copy.published }]}
             value={tab} onChange={setTab} />
           {error && <Notice text={error} error />}
@@ -56,7 +60,7 @@ export function WritingScreen() {
           style={({ pressed }) => [styles.card, { backgroundColor: pressed ? colors.soft : colors.paper, borderColor: colors.line }]}>
           <View style={layout.flex}>
             <Text style={[layout.small, { color: colors.accent }]} numberOfLines={1}>
-              {item.cid ? copy.published : item.siteId ? copy.pending : copy.draft} · {formatDate(item.updatedAt)}
+              {draftStatus(item)} · {formatDate(item.updatedAt)}
             </Text>
             <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>{item.title.trim() || copy.untitled}</Text>
             <Text style={[layout.small, { color: colors.muted }]} numberOfLines={2}>

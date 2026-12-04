@@ -8,6 +8,14 @@ export const publicGateway = 'https://eth.sucks';
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const cidPattern = /^[a-z0-9]{32,120}$/i;
 
+export function isUUID(value: unknown): value is string {
+  return typeof value === 'string' && uuidPattern.test(value);
+}
+
+export function isCID(value: unknown): value is string {
+  return typeof value === 'string' && cidPattern.test(value);
+}
+
 export function normalizeConnection(origin: string, username: string, password: string): Connection {
   const url = httpsURL(origin);
   if (!url || url.pathname !== '/' || url.search || url.hash || url.origin.length > 255) {
@@ -20,39 +28,48 @@ export function normalizeConnection(origin: string, username: string, password: 
   return { origin: url.origin, username: account, password };
 }
 
-async function desktopRequest(
+export function requestDesktop(
   connection: Connection,
   path: string,
   fetcher: typeof fetch,
-  article?: { title: string; content: string },
-): Promise<unknown> {
+  options: { method?: 'GET' | 'PUT' | 'POST'; headers?: Record<string, string>; body?: string } = {},
+  timeoutMs = 12_000,
+) {
   const credentials = new TextEncoder().encode(connection.username + ':' + connection.password);
-  const { response, text } = await requestText(
+  return requestText(
     fetcher,
     connection.origin + '/v0/mobile/' + path,
     {
-      method: article ? 'PUT' : 'GET',
+      method: options.method ?? 'GET',
       redirect: 'error',
       headers: {
         Accept: 'application/json',
+        ...options.headers,
         Authorization: 'Basic ' + btoa(String.fromCharCode(...credentials)),
-        ...(article && { 'Content-Type': 'application/json' }),
+        ...(options.body !== undefined && { 'Content-Type': 'application/json' }),
       },
-      body: article ? JSON.stringify(article) : undefined,
+      body: options.body,
     },
     256 * 1024,
-    article ? 120_000 : 12_000,
+    timeoutMs,
   );
-  if (!response.ok) {
-    switch (response.status) {
-      case 401: throw new MobileError('auth_required');
-      case 403: throw new MobileError('auth_disabled');
-      case 404: throw new MobileError(article ? 'site_unavailable' : 'desktop_unsupported');
-      case 409: throw new MobileError('article_conflict');
-      case 502: throw new MobileError('publish_failed');
-      default: throw new MobileError('desktop_error');
-    }
+}
+
+export function desktopRequestError(status: number, missing: string): MobileError {
+  switch (status) {
+    case 401: return new MobileError('auth_required');
+    case 403: return new MobileError('auth_disabled');
+    case 404: return new MobileError(missing);
+    case 409: return new MobileError('article_conflict');
+    case 410: return new MobileError('site_unavailable');
+    case 412: return new MobileError('desktop_mismatch');
+    case 422: return new MobileError('invalid_publication');
+    case 502: return new MobileError('publish_failed');
+    default: return new MobileError('desktop_error');
   }
+}
+
+export function parseDesktopJSON(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
@@ -60,10 +77,23 @@ async function desktopRequest(
   }
 }
 
+async function desktopRequest(
+  connection: Connection,
+  path: string,
+  fetcher: typeof fetch,
+  article?: { title: string; content: string },
+): Promise<unknown> {
+  const { response, text } = await requestDesktop(connection, path, fetcher,
+    article ? { method: 'PUT', body: JSON.stringify(article) } : undefined,
+    article ? 120_000 : undefined);
+  if (!response.ok) throw desktopRequestError(response.status, article ? 'site_unavailable' : 'desktop_unsupported');
+  return parseDesktopJSON(text);
+}
+
 export async function listDesktopSites(connection: Connection, fetcher: typeof fetch = fetch): Promise<DesktopSite[]> {
   const sites = await desktopRequest(connection, 'sites', fetcher);
   if (!Array.isArray(sites) || sites.some((site) =>
-    !site || typeof site.id !== 'string' || !uuidPattern.test(site.id) || typeof site.name !== 'string'
+    !site || !isUUID(site.id) || typeof site.name !== 'string'
   )) {
     throw new MobileError('desktop_unsupported');
   }
@@ -76,7 +106,7 @@ export async function publishArticle(
   article: { id: string; title: string; content: string },
   fetcher: typeof fetch = fetch,
 ): Promise<Publication> {
-  if (!uuidPattern.test(siteId) || !uuidPattern.test(article.id)) throw new MobileError('desktop_error');
+  if (!isUUID(siteId) || !isUUID(article.id)) throw new MobileError('desktop_error');
   const path = 'sites/' + siteId + '/articles/' + article.id;
   const receipt = await desktopRequest(connection, path, fetcher, {
     title: article.title.trim(),
@@ -84,7 +114,7 @@ export async function publishArticle(
   }) as Partial<Publication> | null;
   if (!receipt || typeof receipt.articleId !== 'string' ||
     receipt.articleId.toLowerCase() !== article.id.toLowerCase() ||
-    typeof receipt.cid !== 'string' || !cidPattern.test(receipt.cid)) {
+    !isCID(receipt.cid)) {
     throw new MobileError('desktop_error');
   }
   return { articleId: receipt.articleId, cid: receipt.cid };

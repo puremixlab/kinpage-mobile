@@ -7,6 +7,7 @@ import appConfig from '../app.json';
 import { forgetConnection, getConnection, storeConnection } from './connection-storage';
 import { copy, errorMessage } from './copy';
 import { type Connection, listDesktopSites, normalizeConnection } from './desktop';
+import { getPublishWorkspace } from './publish-tasks';
 import type { Routes } from './routes';
 import { usePalette } from './theme';
 import { Button, Field, layout, Loading, Notice, Page, Screen, ScreenHeading } from './ui';
@@ -84,7 +85,7 @@ export function DesktopScreen({ navigation }: NativeStackScreenProps<Routes, 'De
     Keyboard.dismiss();
     try {
       const normalized = normalizeConnection(origin, username, password);
-      await listDesktopSites(normalized);
+      if (!await getPublishWorkspace(normalized)) await listDesktopSites(normalized);
       await storeConnection(normalized);
       setOrigin(normalized.origin);
       setConnection(normalized);
