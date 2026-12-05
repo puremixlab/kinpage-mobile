@@ -6,6 +6,7 @@ import { httpsURL, MobileError } from './network.ts';
 export type PublishWorkspace = {
   desktopId: string;
   sites: (DesktopSite & { canPublish: boolean })[];
+  supportsImages?: true;
 };
 
 const publishStatuses = ['accepted', 'publishing', 'verifying', 'completed', 'failed'] as const;
@@ -32,6 +33,7 @@ export type PublishRequest = {
   articleId: string;
   title: string;
   content: string;
+  imageBase64?: string;
 };
 
 export function isFinishedTask(task: PublishTask | null | undefined): boolean {
@@ -99,7 +101,8 @@ export async function getPublishWorkspace(connection: Connection, fetcher: typeo
     }
     return { id: site.id, name: site.name, canPublish: site.canPublish };
   });
-  return { desktopId: workspace.desktopId.toLowerCase(), sites };
+  return { desktopId: workspace.desktopId.toLowerCase(), sites,
+    ...(workspace.publishImagesVersion === 1 ? { supportsImages: true as const } : {}) };
 }
 
 function desktopIdentity(desktopId: string) {
@@ -129,12 +132,12 @@ export async function getPublishTask(
 export async function submitPublishTask(
   connection: Connection, input: PublishRequest, fetcher: typeof fetch = fetch,
 ): Promise<PublishTask> {
-  const { desktopId, operationId, articleId, siteId, title, content } = input;
+  const { desktopId, operationId, articleId, siteId, title, content, imageBase64 } = input;
   if (!isUUID(operationId) || !isUUID(articleId) || !isUUID(siteId)) throw new MobileError('invalid_publication');
   const { response, text } = await requestDesktop(connection, 'publish-tasks', fetcher, {
     method: 'POST',
     headers: { ...desktopIdentity(desktopId), 'Idempotency-Key': operationId },
-    body: JSON.stringify({ siteId, articleId, title, content }),
+    body: JSON.stringify({ siteId, articleId, title, content: imageBase64 ? { markdown: content, jpeg: imageBase64 } : content }),
   });
   if (!response.ok) throw desktopRequestError(response.status, 'desktop_unsupported', connection);
   if (response.status !== 200 && response.status !== 202) throw new MobileError('desktop_error');

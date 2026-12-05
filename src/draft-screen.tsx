@@ -2,14 +2,15 @@ import { useFocusEffect, usePreventRemove } from '@react-navigation/native';
 import { useHeaderHeight } from '@react-navigation/elements';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSQLiteContext } from 'expo-sqlite';
-import { ArrowUpRight, CircleCheck, ClipboardList, Copy, Share2, Trash2, Upload } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
-import { Alert, Keyboard, KeyboardAvoidingView, Platform, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ArrowUpRight, CircleCheck, ClipboardList, Copy, ImagePlus, Share2, Trash2, Upload } from 'lucide-react-native';
+import { useCallback, useRef, useState } from 'react';
+import { Alert, Image, Keyboard, KeyboardAvoidingView, Platform, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { copy, draftStatus, errorMessage } from './copy';
 import { publishedURL } from './desktop';
+import { chooseDraftPhoto } from './draft-photo';
 import { MarkdownBody, openLink } from './markdown';
 import type { Routes } from './routes';
-import { createDraft, deleteDraft, type Draft, editDraft, getDraft } from './storage';
+import { createDraft, deleteDraft, type Draft, editDraft, editDraftImage, getDraft } from './storage';
 import { serif, usePalette } from './theme';
 import { Button, IconButton, layout, Notice, Page, Screen, Segments } from './ui';
 
@@ -20,6 +21,9 @@ export function DraftScreen({ navigation, route }: NativeStackScreenProps<Routes
   const [draft, setDraft] = useState<Draft | null>(() => getDraft(db, route.params.id));
   const [mode, setMode] = useState<'edit' | 'preview'>('edit');
   const [saveFailed, setSaveFailed] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const picking = useRef(false);
   useFocusEffect(useCallback(() => {
     setDraft(getDraft(db, route.params.id));
   }, [db, route.params.id]));
@@ -47,6 +51,29 @@ export function DraftScreen({ navigation, route }: NativeStackScreenProps<Routes
   const editable = !current.siteId;
   const link = current.cid ? publishedURL(current.cid, current.id) : '';
 
+  function savePhoto(imageBase64: string | null) {
+    const updatedAt = editDraftImage(db, current.id, imageBase64);
+    setDraft((previous) => previous ? { ...previous, imageBase64, updatedAt } : previous);
+    setPhotoError('');
+  }
+
+  async function selectPhoto() {
+    if (picking.current) return;
+    picking.current = true;
+    setPhotoBusy(true);
+    setPhotoError('');
+    Keyboard.dismiss();
+    try {
+      const image = await chooseDraftPhoto();
+      if (image) savePhoto(image);
+    } catch (error) {
+      setPhotoError(errorMessage(error));
+    } finally {
+      picking.current = false;
+      setPhotoBusy(false);
+    }
+  }
+
   function shareDraft() {
     const message = (current.title.trim() ? '# ' + current.title.trim() + '\n\n' : '') + current.content;
     if (message.trim()) void Share.share({ message }).catch((error) => Alert.alert(errorMessage(error)));
@@ -68,7 +95,7 @@ export function DraftScreen({ navigation, route }: NativeStackScreenProps<Routes
 
   function duplicate() {
     try {
-      const id = createDraft(db, current.title, current.content);
+      const id = createDraft(db, current.title, current.content, current.imageBase64);
       navigation.push('Draft', { id });
     } catch (error) {
       Alert.alert(errorMessage(error));
@@ -108,6 +135,18 @@ export function DraftScreen({ navigation, route }: NativeStackScreenProps<Routes
               : <Text style={[layout.body, { color: colors.muted }]}>{copy.emptyDraft}</Text>}
           </View>}
 
+        {current.imageBase64 && <Image accessibilityLabel={copy.draftPhoto} resizeMode="contain"
+          source={{ uri: 'data:image/jpeg;base64,' + current.imageBase64 }}
+          style={[styles.photo, { backgroundColor: colors.soft }]} />}
+        {editable && <View style={layout.wrap}>
+          <Button label={current.imageBase64 ? copy.replacePhoto : copy.addPhoto} icon={ImagePlus} tone="quiet"
+            busy={photoBusy} disabled={saveFailed} onPress={() => void selectPhoto()} />
+          {current.imageBase64 && <IconButton label={copy.removePhoto} icon={Trash2} disabled={photoBusy} onPress={() => {
+            try { savePhoto(null); } catch (error) { setPhotoError(errorMessage(error)); }
+          }} />}
+        </View>}
+        {photoError && <Notice text={photoError} error />}
+
         {saveFailed ? <>
           <Notice text={copy.saveFailed} error />
           <Button label={copy.retry} tone="quiet" onPress={() => save(current)} />
@@ -120,7 +159,7 @@ export function DraftScreen({ navigation, route }: NativeStackScreenProps<Routes
         </Text>}
         <Button label={current.sharedPublication ? copy.publishTask : link ? copy.openArticle : editable ? copy.publish : copy.continuePublish}
           icon={current.sharedPublication ? ClipboardList : link ? ArrowUpRight : Upload}
-          disabled={!current.sharedPublication && !link && (saveFailed || !current.title.trim() || !current.content.trim())}
+          disabled={!current.sharedPublication && !link && (saveFailed || photoBusy || !current.title.trim() || !current.content.trim())}
           onPress={() => {
             Keyboard.dismiss();
             if (current.sharedPublication) navigation.navigate('PublicationTask', { draftId: current.id });
@@ -135,6 +174,7 @@ export function DraftScreen({ navigation, route }: NativeStackScreenProps<Routes
 
 const styles = StyleSheet.create({
   paper: { borderRadius: 12, borderWidth: 1, padding: 15 },
+  photo: { width: '100%', height: 200, borderRadius: 12 },
   titleInput: { fontFamily: serif, fontWeight: '600', fontSize: 27, minHeight: 55, borderBottomWidth: StyleSheet.hairlineWidth },
   bodyInput: { fontSize: 17, lineHeight: 26, paddingTop: 12, minHeight: 235 },
 });

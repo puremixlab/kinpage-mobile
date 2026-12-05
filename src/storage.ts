@@ -1,7 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { Feed } from './feed-format.ts';
-import { migratePublicationQueue } from './publication-queue.ts';
+import { migrateDraftImages, migratePublicationQueue } from './publication-queue.ts';
 
 export { beginPublication } from './publication-queue.ts';
 
@@ -9,6 +9,7 @@ export type Draft = {
   id: string;
   title: string;
   content: string;
+  imageBase64: string | null;
   updatedAt: number;
   desktopOrigin: string | null;
   siteId: string | null;
@@ -17,7 +18,7 @@ export type Draft = {
   publishedAt: number | null;
   sharedPublication: 'pending' | 'accepted' | 'blocked' | null;
 };
-export type DraftSummary = Omit<Draft, 'content'> & { preview: string };
+export type DraftSummary = Omit<Draft, 'content' | 'imageBase64'> & { preview: string };
 export type Subscription = { id: string; title: string; url: string; refreshedAt: number };
 export type EntryKey = { subscriptionId: string; entryId: string };
 export type EntrySummary = EntryKey & {
@@ -34,10 +35,11 @@ export type ReadingFilter = 'all' | 'unread' | 'starred';
 export async function initializeStorage(db: SQLiteDatabase) {
   db.execSync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   const version = db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
-  if (version === 2) return;
+  if (version === 3) return;
   if (version === 0) createStorage(db);
-  else if (version !== 1) throw new Error('Unsupported Kinpage database');
-  migratePublicationQueue(db);
+  else if (version !== 1 && version !== 2) throw new Error('Unsupported Kinpage database');
+  if (version < 2) migratePublicationQueue(db);
+  migrateDraftImages(db);
 }
 
 function createStorage(db: SQLiteDatabase) {
@@ -97,9 +99,10 @@ export function listDrafts(db: SQLiteDatabase): DraftSummary[] {
   `);
 }
 
-export function createDraft(db: SQLiteDatabase, title = '', content = ''): string {
+export function createDraft(db: SQLiteDatabase, title = '', content = '', imageBase64: string | null = null): string {
   const id = randomUUID();
-  db.runSync('INSERT INTO drafts (id, title, content, updatedAt) VALUES (?, ?, ?, ?)', id, title, content, Date.now());
+  db.runSync('INSERT INTO drafts (id, title, content, imageBase64, updatedAt) VALUES (?, ?, ?, ?, ?)',
+    id, title, content, imageBase64, Date.now());
   return id;
 }
 
@@ -116,6 +119,14 @@ export function editDraft(db: SQLiteDatabase, id: string, title: string, content
     'UPDATE drafts SET title = ?, content = ?, updatedAt = ? WHERE id = ? AND siteId IS NULL',
     title, content, updatedAt, id,
   );
+  if (result.changes !== 1) throw new Error('Draft is unavailable for editing');
+  return updatedAt;
+}
+
+export function editDraftImage(db: SQLiteDatabase, id: string, imageBase64: string | null): number {
+  const updatedAt = Date.now();
+  const result = db.runSync('UPDATE drafts SET imageBase64 = ?, updatedAt = ? WHERE id = ? AND siteId IS NULL',
+    imageBase64, updatedAt, id);
   if (result.changes !== 1) throw new Error('Draft is unavailable for editing');
   return updatedAt;
 }

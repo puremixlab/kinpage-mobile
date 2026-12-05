@@ -40,6 +40,13 @@ export function migratePublicationQueue(db: PublicationDatabase) {
   `));
 }
 
+export function migrateDraftImages(db: PublicationDatabase) {
+  db.withTransactionSync(() => db.execSync(`
+    ALTER TABLE drafts ADD COLUMN imageBase64 TEXT;
+    PRAGMA user_version = 3;
+  `));
+}
+
 export function beginPublication(db: PublicationDatabase, draftId: string, target: Target): boolean {
   return db.runSync(
     'UPDATE drafts SET desktopOrigin = ?, siteId = ?, siteName = ?, updatedAt = ? WHERE id = ? AND siteId IS NULL',
@@ -69,9 +76,9 @@ export function listLocalPublications(db: PublicationDatabase): LocalPublication
     .map(readSnapshot);
 }
 
-export function getLocalPublication(db: PublicationDatabase, draftId: string): (LocalPublication & { content: string }) | null {
-  const row = db.getFirstSync<StoredPublication & { content: string }>(
-    `${publicationSelect}, d.content ${publicationFrom} WHERE d.id = ?`, draftId);
+export function getLocalPublication(db: PublicationDatabase, draftId: string): (LocalPublication & { content: string; imageBase64: string | null }) | null {
+  const row = db.getFirstSync<StoredPublication & { content: string; imageBase64: string | null }>(
+    `${publicationSelect}, d.content, d.imageBase64 ${publicationFrom} WHERE d.id = ?`, draftId);
   return row ? readSnapshot(row) : null;
 }
 
@@ -109,6 +116,7 @@ export async function resumeSharedPublication(
       : await submitPublishTask(connection, {
         desktopId: local.desktopId, operationId: local.operationId, articleId: local.draftId,
         siteId: local.siteId, title: local.title.trim(), content: local.content,
+        ...(local.imageBase64 && { imageBase64: local.imageBase64 }),
       }, fetcher);
     rememberSharedTask(db, local, task);
   } catch (error) {

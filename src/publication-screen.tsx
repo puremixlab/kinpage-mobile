@@ -24,6 +24,7 @@ export function PublicationScreen({ navigation, route }: NativeStackScreenProps<
   const [connection, setConnection] = useState<Connection | null>(null);
   const [sites, setSites] = useState<DesktopSite[]>([]);
   const [desktopId, setDesktopId] = useState<string | null>(null);
+  const [supportsImages, setSupportsImages] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -39,6 +40,7 @@ export function PublicationScreen({ navigation, route }: NativeStackScreenProps<
     setError('');
     setSites([]);
     setDesktopId(null);
+    setSupportsImages(false);
     if (current?.sharedPublication) {
       navigation.replace('PublicationTask', { draftId: id });
       return;
@@ -57,6 +59,7 @@ export function PublicationScreen({ navigation, route }: NativeStackScreenProps<
           const available = workspace ? workspace.sites.filter((site) => site.canPublish) : await listDesktopSites(conn);
           if (!visible) return;
           setDesktopId(workspace?.desktopId ?? null);
+          setSupportsImages(workspace?.supportsImages === true);
           setSites(available);
           setSelected((existing) => available.find(({ id }) => id === existing)?.id ?? available[0]?.id);
         }
@@ -95,6 +98,10 @@ export function PublicationScreen({ navigation, route }: NativeStackScreenProps<
   }
 
   function confirm(conn: Connection, target: DesktopSite) {
+    if (draft?.imageBase64 && !supportsImages) {
+      setError(copy.desktopImageUnsupported);
+      return;
+    }
     if (!desktopId) {
       void publish(conn, target);
       return;
@@ -144,11 +151,12 @@ export function PublicationScreen({ navigation, route }: NativeStackScreenProps<
         </View>
       </>}
       {draft.siteName && <Notice text={copy.selectedSite + ' · ' + draft.siteName} />}
+      {draft.imageBase64 && !supportsImages && <Notice text={copy.desktopImageUnsupported} error />}
       {!target && !error && <EmptyState icon={Monitor} title={copy.noSites} body={copy.noSitesBody} />}
       {target && <>
         <Text style={[layout.body, { color: colors.muted }]}>{copy.publishNotice}</Text>
         <Button icon={Upload} label={working ? copy.publishing : draft.siteId ? copy.continuePublish : copy.publish}
-          busy={working} onPress={() => {
+          busy={working} disabled={!!draft.imageBase64 && !supportsImages} onPress={() => {
             if (draft.siteId) void publish(connectionMatch, target);
             else Alert.alert(copy.confirmPublish, copy.publishNotice, [
               { text: copy.cancel, style: 'cancel' },

@@ -23,6 +23,13 @@
       "expo-sqlite",
       "expo-secure-store",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Kinpage lets you add a photo from your library to a draft.",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-camera",
         {
           "cameraPermission": "Kinpage uses the camera to scan your desktop pairing code.",

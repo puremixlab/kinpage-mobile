@@ -6,7 +6,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { test } from 'node:test';
 import { normalizeConnection } from './desktop.ts';
 import {
-  type PublicationDatabase, confirmSharedPublication, getLocalPublication, migratePublicationQueue, rememberSharedTask, resumeSharedPublication,
+  type PublicationDatabase, confirmSharedPublication, getLocalPublication, migrateDraftImages, migratePublicationQueue, rememberSharedTask, resumeSharedPublication,
 } from './publication-queue.ts';
 
 const draftId = 'ef62d160-8da1-41fb-b397-8b19c246086d';
@@ -62,6 +62,7 @@ test('recovers a desktop receipt after reopening SQLite using the exact confirme
     createVersionOne(sql);
     let db = adaptSQLite(sql);
     migratePublicationQueue(db);
+    migrateDraftImages(db);
     assert.equal(confirmSharedPublication(db, draftId, target, operationId), true);
     assert.equal(confirmSharedPublication(db, draftId, target, taskId), false);
 
@@ -120,7 +121,8 @@ test('leaves legacy pending and published drafts intact during the migration', (
       .run(taskId, 'Already published', 'Published text', 10, target.desktopOrigin, siteId, 'Journal', 'saved-cid', 20);
     const db = adaptSQLite(sql);
     migratePublicationQueue(db);
-    assert.equal(db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version, 2);
+    migrateDraftImages(db);
+    assert.equal(db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version, 3);
     assert.equal(confirmSharedPublication(db, draftId, target, operationId), false);
     assert.equal(getLocalPublication(db, draftId), null);
     assert.equal(sql.prepare('SELECT cid FROM drafts WHERE id = ?').get(taskId)?.cid, 'saved-cid');
@@ -135,6 +137,7 @@ test('checks the original desktop and leaves a confirmed conflict pending for re
     createVersionOne(sql);
     const db = adaptSQLite(sql);
     migratePublicationQueue(db);
+    migrateDraftImages(db);
     confirmSharedPublication(db, draftId, target, operationId);
     const wrongConnection = normalizeConnection('https://another.example.org', 'Planet', 'test-passcode');
     await assert.rejects(resumeSharedPublication(db, wrongConnection, draftId, async () =>
@@ -162,6 +165,7 @@ test('rolls back the draft lock if inserting the durable operation fails', () =>
     sql.prepare('INSERT INTO drafts (id, title, content, updatedAt) VALUES (?, ?, ?, ?)').run(taskId, 'Another draft', 'Text', 10);
     const db = adaptSQLite(sql);
     migratePublicationQueue(db);
+    migrateDraftImages(db);
     confirmSharedPublication(db, draftId, target, operationId);
     assert.throws(() => confirmSharedPublication(db, taskId, target, operationId));
     assert.equal(sql.prepare('SELECT siteId FROM drafts WHERE id = ?').get(taskId)?.siteId, null);
@@ -177,6 +181,7 @@ test('keeps the newer task progress when an older response arrives after polling
     createVersionOne(sql);
     const db = adaptSQLite(sql);
     migratePublicationQueue(db);
+    migrateDraftImages(db);
     confirmSharedPublication(db, draftId, target, operationId);
     const local = getLocalPublication(db, draftId) ?? assert.fail('Missing confirmed publication');
     const task = {
