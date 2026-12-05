@@ -11,6 +11,8 @@ export type Routes = {
   Subscribe: undefined;
   Subscriptions: undefined;
   Desktop: undefined;
+  DirectDesktop: undefined;
+  PairDesktop: undefined;
 };
 
 export type Tabs = { Writing: undefined; Reading: undefined; Settings: undefined };

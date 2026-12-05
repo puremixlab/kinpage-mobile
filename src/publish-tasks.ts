@@ -83,11 +83,14 @@ function parseTask(value: unknown, desktopId: string): PublishTask {
 
 export async function getPublishWorkspace(connection: Connection, fetcher: typeof fetch = fetch): Promise<PublishWorkspace | null> {
   const { response, text } = await requestDesktop(connection, 'workspace', fetcher);
-  if (response.status === 404) return null;
-  if (!response.ok) throw desktopRequestError(response.status, 'desktop_unsupported');
+  if (response.status === 404 && !('relayHost' in connection)) return null;
+  if (!response.ok) throw desktopRequestError(response.status, 'desktop_unsupported', connection);
   const workspace = object(parseDesktopJSON(text));
   if (!workspace || workspace.publishTasksVersion !== 1 || !isUUID(workspace.desktopId) || !Array.isArray(workspace.sites)) {
     throw new MobileError('desktop_unsupported');
+  }
+  if ('relayHost' in connection && workspace.desktopId.toLowerCase() !== connection.desktopId) {
+    throw new MobileError('desktop_mismatch');
   }
   const sites = workspace.sites.map((value: unknown) => {
     const site = object(value);
@@ -106,7 +109,7 @@ function desktopIdentity(desktopId: string) {
 
 export async function listPublishTasks(connection: Connection, desktopId: string, fetcher: typeof fetch = fetch): Promise<PublishTask[]> {
   const { response, text } = await requestDesktop(connection, 'publish-tasks?limit=50', fetcher, { headers: desktopIdentity(desktopId) });
-  if (!response.ok) throw desktopRequestError(response.status, 'desktop_unsupported');
+  if (!response.ok) throw desktopRequestError(response.status, 'desktop_unsupported', connection);
   const page = object(parseDesktopJSON(text));
   if (!page || !Array.isArray(page.tasks)) throw new MobileError('desktop_error');
   return page.tasks.map((task: unknown) => parseTask(task, desktopId));
@@ -117,7 +120,7 @@ export async function getPublishTask(
 ): Promise<PublishTask> {
   if (!isUUID(taskId)) throw new MobileError('desktop_error');
   const { response, text } = await requestDesktop(connection, 'publish-tasks/' + taskId, fetcher, { headers: desktopIdentity(desktopId) });
-  if (!response.ok) throw desktopRequestError(response.status, 'publish_task_missing');
+  if (!response.ok) throw desktopRequestError(response.status, 'publish_task_missing', connection);
   const task = parseTask(parseDesktopJSON(text), desktopId);
   if (task.taskId !== taskId.toLowerCase()) throw new MobileError('desktop_error');
   return task;
@@ -133,7 +136,7 @@ export async function submitPublishTask(
     headers: { ...desktopIdentity(desktopId), 'Idempotency-Key': operationId },
     body: JSON.stringify({ siteId, articleId, title, content }),
   });
-  if (!response.ok) throw desktopRequestError(response.status, 'desktop_unsupported');
+  if (!response.ok) throw desktopRequestError(response.status, 'desktop_unsupported', connection);
   if (response.status !== 200 && response.status !== 202) throw new MobileError('desktop_error');
   const task = parseTask(parseDesktopJSON(text), desktopId);
   if (task.source !== 'mobile' || task.siteId.toLowerCase() !== siteId.toLowerCase() ||

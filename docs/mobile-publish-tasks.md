@@ -1,10 +1,14 @@
 # 移动端共享发布任务接口
 
-首个联调切片使用一台桌面、一个站点和纯文本稿件。手机经现有 HTTPS 代理连接桌面的本地 API。桌面应用提供任务记录、执行发布和核验托管，手机在写作台的「发布任务」中查询两端发起的任务。
+手机通过中继和桌面协同发布纯文本稿件。桌面应用提供任务记录、执行发布和核验托管，手机在写作台的「发布任务」中查询两端发起的任务。
 
 ## 连接
 
-所有路由位于 `/v0/mobile/`，要求桌面本地 API 启用 Basic 认证。代理需保留路径、`Authorization`、`X-Kinpage-Desktop-Id` 和 `Idempotency-Key`。请为响应设置 `Cache-Control: no-store`。客户端使用可信 HTTPS 且拒绝重定向。
+二维码格式为 `kinpage://pair?v=1&relay=<HTTPS origin>&host=<hostId>&code=<code>`。手机为配对生成独立的设备凭据，在 `POST /remote/v1/desktops/{hostId}/pair` 中使用 `Authorization: Bearer <device token>`，JSON 请求体为 `{"code":"…","name":"…"}`。桌面返回 `hostId`、`desktopId` 和 `name`。原凭据可以找回这次已经落盘的配对回执。
+
+配对后，以下 `/v0/mobile/` 路由经 `/remote/v1/desktops/{hostId}/mobile/` 访问，使用同一设备凭据。每次请求都由目标桌面核对授权。`401` 表示需要重新配对，`503` 表示桌面离线。任务请求仍携带 `X-Kinpage-Desktop-Id` 和 `Idempotency-Key`，客户端按中继地址、桌面路由和桌面资料库身份恢复原任务。
+
+手动直连使用 `/v0/mobile/` 并要求本地 API 启用 Basic 认证。代理需保留路径、`Authorization`、`X-Kinpage-Desktop-Id` 和 `Idempotency-Key`，为响应设置 `Cache-Control: no-store`。客户端使用可信 HTTPS 并拒绝重定向。
 
 `GET /v0/mobile/workspace` 验证连接并返回桌面身份和可访问站点。桌面身份是跨重启保持稳定的 UUID。站点 ID 沿用桌面资料库中的标识。
 

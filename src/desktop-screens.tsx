@@ -4,9 +4,9 @@ import { ArrowUpRight, BookOpen, HardDrive, Link2, Monitor, Trash2 } from 'lucid
 import { useCallback, useRef, useState } from 'react';
 import { Alert, Keyboard, Text, View } from 'react-native';
 import appConfig from '../app.json';
-import { forgetConnection, getConnection, storeConnection } from './connection-storage';
+import { forgetConnection, getConnection, getDirectConnection, storeConnection } from './connection-storage';
 import { copy, errorMessage } from './copy';
-import { type Connection, listDesktopSites, normalizeConnection } from './desktop';
+import { connectionLabel, type Connection, type DirectConnection, listDesktopSites, normalizeConnection } from './desktop';
 import { getPublishWorkspace } from './publish-tasks';
 import type { Routes } from './routes';
 import { usePalette } from './theme';
@@ -35,7 +35,7 @@ export function SettingsScreen() {
     {error && <Notice text={error} error />}
     <Button label={copy.desktop} icon={Monitor} tone="quiet" onPress={() => navigation.navigate('Desktop')} />
     <Text style={[layout.small, { color: colors.muted }]}>
-      {connection ? connection.origin : copy.disconnected}
+      {connection ? connectionLabel(connection) : copy.disconnected}
     </Text>
     <Button label={copy.manageFeeds} icon={BookOpen} tone="quiet" onPress={() => navigation.navigate('Subscriptions')} />
     <View style={{ gap: 8, marginTop: 10 }}>
@@ -49,9 +49,9 @@ export function SettingsScreen() {
   </Page></Screen>;
 }
 
-export function DesktopScreen({ navigation }: NativeStackScreenProps<Routes, 'Desktop'>) {
+export function DirectDesktopScreen({ navigation }: NativeStackScreenProps<Routes, 'DirectDesktop'>) {
   const { colors } = usePalette();
-  const [connection, setConnection] = useState<Connection | null>(null);
+  const [connection, setConnection] = useState<DirectConnection | null>(null);
   const [origin, setOrigin] = useState('');
   const [username, setUsername] = useState('Planet');
   const [password, setPassword] = useState('');
@@ -62,7 +62,7 @@ export function DesktopScreen({ navigation }: NativeStackScreenProps<Routes, 'De
   usePreventRemove(working, () => {});
   useFocusEffect(useCallback(() => {
     let visible = true;
-    void getConnection().then((value) => {
+    void getDirectConnection().then((value) => {
       if (!visible) return;
       setConnection(value);
       if (value) {

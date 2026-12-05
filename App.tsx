@@ -7,7 +7,8 @@ import { BookOpen, PenLine, Settings } from 'lucide-react-native';
 import { Component, type PropsWithChildren, Suspense } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { copy } from './src/copy';
-import { DesktopScreen, SettingsScreen } from './src/desktop-screens';
+import { DirectDesktopScreen, SettingsScreen } from './src/desktop-screens';
+import { DesktopScreen, PairDesktopScreen } from './src/remote-screens';
 import { DraftScreen } from './src/draft-screen';
 import { MotionProvider } from './src/motion';
 import { PublicationScreen } from './src/publication-screen';
@@ -98,6 +99,8 @@ function Kinpage() {
               <Stack.Screen name="Subscribe" component={SubscribeScreen} options={{ title: copy.addFeed }} />
               <Stack.Screen name="Subscriptions" component={SubscriptionsScreen} options={{ title: copy.manageFeeds }} />
               <Stack.Screen name="Desktop" component={DesktopScreen} options={{ title: copy.desktop }} />
+              <Stack.Screen name="PairDesktop" component={PairDesktopScreen} options={{ title: copy.pairDesktop }} />
+              <Stack.Screen name="DirectDesktop" component={DirectDesktopScreen} options={{ title: copy.directDesktop }} />
             </Stack.Navigator>
           </NavigationContainer>
         </SQLiteProvider>

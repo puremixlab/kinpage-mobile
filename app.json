@@ -23,6 +23,14 @@
       "expo-sqlite",
       "expo-secure-store",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "Kinpage uses the camera to scan your desktop pairing code.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "image": "./assets/icon.png",

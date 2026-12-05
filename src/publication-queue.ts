@@ -1,4 +1,4 @@
-import type { Connection } from './desktop.ts';
+import { connectionIdentity, type Connection } from './desktop.ts';
 import { MobileError } from './network.ts';
 import { getPublishTask, isFinishedTask, type PublishTask, submitPublishTask } from './publish-tasks.ts';
 
@@ -102,7 +102,7 @@ export async function resumeSharedPublication(
 ) {
   const local = getLocalPublication(db, draftId);
   if (!local || local.blockedCode || isFinishedTask(local.task)) return local;
-  if (connection.origin !== local.desktopOrigin) throw new MobileError('desktop_mismatch');
+  if (connectionIdentity(connection) !== local.desktopOrigin) throw new MobileError('desktop_mismatch');
   try {
     const task = local.task
       ? await getPublishTask(connection, local.desktopId, local.task.taskId, fetcher)

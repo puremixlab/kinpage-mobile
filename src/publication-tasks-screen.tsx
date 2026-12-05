@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { getConnection } from './connection-storage';
 import { copy, errorMessage } from './copy';
+import { connectionIdentity } from './desktop';
 import { MobileError } from './network';
 import {
   getLocalPublication, type LocalPublication, listLocalPublications, rememberSharedTask, resumeSharedPublication,
@@ -61,7 +62,7 @@ export function PublicationTasksScreen({ navigation }: NativeStackScreenProps<Ro
         setError('');
         return false;
       }
-      const { origin } = connection;
+      const origin = connectionIdentity(connection);
       setRemote((previous) => previous?.desktopOrigin === origin ? previous : null);
       const workspace = await getPublishWorkspace(connection);
       if (!visible()) return false;
@@ -99,7 +100,8 @@ export function PublicationTasksScreen({ navigation }: NativeStackScreenProps<Ro
     } catch (cause) {
       if (visible()) {
         if (cause instanceof MobileError &&
-          (cause.code === 'auth_required' || cause.code === 'auth_disabled' || cause.code === 'desktop_mismatch')) setRemote(null);
+          (cause.code === 'auth_required' || cause.code === 'auth_disabled' || cause.code === 'desktop_mismatch' ||
+            cause.code === 'pairing_revoked')) setRemote(null);
         setDesktop(isDesktopOffline(cause) ? 'offline' : 'error');
         setError(isDesktopOffline(cause) ? '' : errorMessage(cause));
       }

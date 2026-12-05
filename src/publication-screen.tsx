@@ -7,7 +7,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { getConnection } from './connection-storage';
 import { copy, errorMessage } from './copy';
-import { type Connection, type DesktopSite, listDesktopSites, publishArticle, publishedURL } from './desktop';
+import { type Connection, type DesktopSite, connectionIdentity, listDesktopSites, publishArticle, publishedURL } from './desktop';
 import { openLink } from './markdown';
 import { confirmSharedPublication } from './publication-queue';
 import { getPublishWorkspace } from './publish-tasks';
@@ -78,8 +78,8 @@ export function PublicationScreen({ navigation, route }: NativeStackScreenProps<
       const current = getDraft(db, id);
       if (!current || current.cid) return;
       if (current.siteId) {
-        if (current.siteId !== target.id || current.desktopOrigin !== conn.origin) throw new Error('Publication target changed');
-      } else if (!beginPublication(db, id, { desktopOrigin: conn.origin, siteId: target.id, siteName: target.name })) {
+        if (current.siteId !== target.id || current.desktopOrigin !== connectionIdentity(conn)) throw new Error('Publication target changed');
+      } else if (!beginPublication(db, id, { desktopOrigin: connectionIdentity(conn), siteId: target.id, siteName: target.name })) {
         throw new Error('Could not save publication target');
       }
       setDraft(getDraft(db, id));
@@ -101,7 +101,7 @@ export function PublicationScreen({ navigation, route }: NativeStackScreenProps<
     }
     try {
       if (!confirmSharedPublication(db, id, {
-        desktopId, desktopOrigin: conn.origin, siteId: target.id, siteName: target.name,
+        desktopId, desktopOrigin: connectionIdentity(conn), siteId: target.id, siteName: target.name,
       }, randomUUID())) throw new Error('Could not save publication');
       navigation.replace('PublicationTask', { draftId: id });
     } catch (cause) {
@@ -120,7 +120,7 @@ export function PublicationScreen({ navigation, route }: NativeStackScreenProps<
   </Page></Screen>;
 
   if (loading) return <Screen><Page><Loading /></Page></Screen>;
-  const connectionMatch = connection && (!draft.desktopOrigin || connection.origin === draft.desktopOrigin) ? connection : null;
+  const connectionMatch = connection && (!draft.desktopOrigin || connectionIdentity(connection) === draft.desktopOrigin) ? connection : null;
   const target = draft.siteId && draft.siteName ? { id: draft.siteId, name: draft.siteName } : sites.find((site) => site.id === selected);
 
   return <Screen><Page>

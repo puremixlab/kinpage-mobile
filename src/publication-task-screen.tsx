@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react';
 import { Alert, Share, Text, View } from 'react-native';
 import { getConnection } from './connection-storage';
 import { copy, errorMessage, formatDate } from './copy';
+import { connectionIdentity } from './desktop';
 import { openLink } from './markdown';
 import { MobileError } from './network';
 import { getLocalPublication, resumeSharedPublication } from './publication-queue';
@@ -49,7 +50,7 @@ export function PublicationTaskScreen({ navigation, route }: NativeStackScreenPr
         return !!updated && !updated.blockedCode && !isFinishedTask(updated.task);
       }
       if (!remote) return false;
-      if (connection.origin !== remote.desktopOrigin) throw new MobileError('desktop_mismatch');
+      if (connectionIdentity(connection) !== remote.desktopOrigin) throw new MobileError('desktop_mismatch');
       const updated = await getPublishTask(connection, remote.task.desktopId, remote.task.taskId);
       if (visible()) {
         setRemoteTask((previous) => previous && previous.version >= updated.version ? previous : updated);
@@ -62,7 +63,8 @@ export function PublicationTaskScreen({ navigation, route }: NativeStackScreenPr
         if (isDesktopOffline(cause)) setIssue({ text: copy.desktopOffline, offline: true });
         else {
           const configure = cause instanceof MobileError &&
-            (cause.code === 'auth_required' || cause.code === 'auth_disabled' || cause.code === 'desktop_mismatch');
+            (cause.code === 'auth_required' || cause.code === 'auth_disabled' || cause.code === 'desktop_mismatch' ||
+              cause.code === 'pairing_revoked');
           setIssue({ text: errorMessage(cause), configure });
         }
       }
