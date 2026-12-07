@@ -76,7 +76,7 @@ Android 客户端要求工作区声明 `publishTasksVersion: 1`。已在本机�
   "updatedAt": 1787630400000,
   "result": {
     "cid": "bafybeihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku",
-    "articleUrl": "https://hosted.example.org/field-notes/",
+    "articleUrl": "https://gateway.example.org/ipns/k51qzi5uqu5dlvj2baxnqndepeb86cbk3ng7n3i46uzyxzyqj2xjonzllnv0v8/field-notes/",
     "hosted": {
       "cid": "bafybeihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku",
       "verifiedAt": 1787630400000
@@ -88,7 +88,7 @@ Android 客户端要求工作区声明 `publishTasksVersion: 1`。已在本机�
 - `taskId`、`desktopId`、`siteId` 和可选的 `articleId` 是 UUID。移动端发起的任务始终带回请求中的文章 ID。桌面发起整站发布时可以省略文章 ID。
 - `source` 为 `desktop` 或 `mobile`。每次状态或结果变化递增 `version`，从 1 开始。时间字段使用 Unix 毫秒。
 - `status` 为 `accepted`、`publishing`、`verifying`、`completed` 或 `failed`。完成和失败为终态。失败时必须提供 `failure` 对象，内含机器可读的 `code` 和面向用户的 `message`。
-- `result` 在有发布结果时提供。分享地址由桌面生成，使用 HTTPS。站点配置了 Kinpin 时，桌面比较本次发布 CID 与远端核验快照，在匹配后提供 `hosted`。传给手机的 `hosted.cid` 与 `result.cid` 使用相同格式，便于直接比较。
+- `result` 在有发布结果时提供。桌面为文章生成 HTTPS 分享地址，有站点 IPNS 时使用该站点的 IPNS 入口。Kinpin 核验通过后也优先使用这个入口。桌面比较本次发布 CID 与远端核验快照，匹配后提供 `hosted`。`hosted.cid` 与 `result.cid` 使用相同格式。
 
 ## 联调验收
 

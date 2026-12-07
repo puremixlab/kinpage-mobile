@@ -26,6 +26,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +51,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -64,10 +66,8 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -82,8 +82,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -94,16 +94,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -175,13 +176,22 @@ internal fun WritingHome(
         }
     }
 
+    val listState = rememberLazyListState()
+    val collapseFraction by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) 1f
+            else (listState.firstVisibleItemScrollOffset / 280f).coerceIn(0f, 1f)
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
-                Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxSize(),
+                state = listState,
+                modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxSize(),
                 contentPadding = PaddingValues(bottom = if (sheetOpen) 340.dp else 108.dp),
             ) {
-                // #6 SWIPE THE HERO + #2 LINKED HEADLINE + #4 FILL THE GAP
+                // #6 SWIPE THE HERO + #2 LINKED HEADLINE + #4 FILL THE GAP + Scroll Compression
                 item(key = "hero") {
                     Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                         SwipeableHeroCard(
@@ -189,6 +199,7 @@ internal fun WritingHome(
                             published = published,
                             draftsCount = drafts.size,
                             stats = stats,
+                            collapseFraction = collapseFraction,
                             edgeHint = edgeHint,
                             onPageChange = { heroPage = it },
                             onEdgeBounce = { atStart ->
@@ -201,18 +212,19 @@ internal fun WritingHome(
                     }
                 }
 
-                // #1 OVERLAP STATS (sticks to top on scroll, overlaps hero bottom edge at rest)
+                // #1 OVERLAP STATS (overlaps hero bottom edge at rest, sticks to top on scroll)
                 stickyHeader(key = "overlap-stats") {
+                    val overlapOffset = (-20f * (1f - collapseFraction)).dp
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .background(colors.background.copy(alpha = 0.94f))
+                            .background(colors.background.copy(alpha = 0.94f * collapseFraction))
                             .padding(horizontal = 16.dp)
-                            .padding(top = 0.dp, bottom = 10.dp),
+                            .padding(top = (6f * collapseFraction).dp, bottom = 10.dp),
                     ) {
                         OverlapStatsBar(
                             stats = stats,
-                            modifier = Modifier.offset(y = (-18).dp),
+                            modifier = Modifier.offset(y = overlapOffset),
                             onClick = { onSheetChange(!sheetOpen) },
                         )
                     }
@@ -371,6 +383,7 @@ private fun SwipeableHeroCard(
     published: Boolean,
     draftsCount: Int,
     stats: WritingStats,
+    collapseFraction: Float,
     edgeHint: String?,
     onPageChange: (Int) -> Unit,
     onEdgeBounce: (Boolean) -> Unit,
@@ -384,18 +397,17 @@ private fun SwipeableHeroCard(
     val thresholdPx = with(density) { 44.dp.toPx() }
     val dragX = remember { Animatable(0f) }
 
-    val gradient = when (page) {
-        0 -> if (dark) listOf(Color(0xff0b3566), Color(0xff132238)) else listOf(Color(0xff007aff), Color(0xff2563eb))
-        1 -> if (dark) listOf(Color(0xff133827), Color(0xff17251f)) else listOf(Color(0xff1d7a46), Color(0xff248a52))
-        else -> if (dark) listOf(Color(0xff4a300c), Color(0xff261d12)) else listOf(Color(0xffc97a00), Color(0xffe08b00))
-    }
-
     Box(
         Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                val scale = 1f - collapseFraction * 0.045f
+                scaleX = scale
+                scaleY = scale
+                alpha = 1f - collapseFraction * 0.35f
+            }
             .offset { IntOffset(dragX.value.roundToInt(), 0) }
-            .clip(RoundedCornerShape(20.dp))
-            .background(Brush.linearGradient(gradient))
+            .clip(RoundedCornerShape(22.dp))
             .pointerInput(page) {
                 var totalDrag = 0f
                 detectHorizontalDragGestures(
@@ -423,10 +435,22 @@ private fun SwipeableHeroCard(
                         scope.launch { dragX.animateTo(0f, spring()) }
                     },
                 )
-            }
-            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 36.dp),
+            },
     ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Illustrated vector scene backdrop with scroll parallax
+        HeroSceneArtwork(
+            page = page,
+            dark = dark,
+            parallax = collapseFraction,
+            modifier = Modifier.matchParentSize(),
+        )
+
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 38.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -443,14 +467,14 @@ private fun SwipeableHeroCard(
                         Box(
                             Modifier
                                 .clip(CircleShape)
-                                .background(if (active) Color.White.copy(alpha = 0.24f) else Color.Transparent)
+                                .background(if (active) Color.White.copy(alpha = 0.26f) else Color.Black.copy(alpha = 0.12f))
                                 .clickable(role = Role.Tab, onClick = { onPageChange(idx) })
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text(
                                 label,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (active) Color.White else Color.White.copy(alpha = 0.72f),
+                                color = if (active) Color.White else Color.White.copy(alpha = 0.78f),
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                             )
                         }
@@ -462,14 +486,14 @@ private fun SwipeableHeroCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                         modifier = Modifier
-                            .background(Color.Black.copy(alpha = 0.28f), CircleShape)
+                            .background(Color.Black.copy(alpha = 0.34f), CircleShape)
                             .padding(horizontal = 9.dp, vertical = 3.dp),
                     )
                 } else {
                     Text(
                         wording("左右滑翻篇", "Swipe"),
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.72f),
+                        color = Color.White.copy(alpha = 0.78f),
                     )
                 }
             }
@@ -497,42 +521,60 @@ private fun HeroOverviewSlide(
     onOpenBadges: () -> Unit,
 ) {
     val wording = language()
+    val unlockedBadges = remember(stats.badges) { stats.badges.filter { it.unlocked }.take(3) }
+    val pillInteraction = remember { MutableInteractionSource() }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            wording("保持书写节奏", "Keep your writing rhythm"),
-            style = MaterialTheme.typography.titleSmall,
-            color = Color.White.copy(alpha = 0.82f),
+            wording("今日写作状态", "TODAY'S STUDIO"),
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White.copy(alpha = 0.86f),
+            letterSpacing = 0.8.sp,
         )
-        // #2 LINKED HEADLINE — this line slides vertically when switching Drafts / Published
-        AnimatedContent(
-            targetState = Pair(published, draftsCount),
-            transitionSpec = {
-                (slideInVertically(tween(650, easing = SheetEase)) { it } + fadeIn(tween(420))) togetherWith
-                    (slideOutVertically(tween(520, easing = SheetEase)) { -it } + fadeOut(tween(280)))
-            },
-            label = "linked headline",
-        ) { (isPub, count) ->
-            Text(
-                if (isPub) wording("已发布 $count 篇作品", "$count Published Articles")
-                else wording("手头有 $count 篇草稿", "$count Active Drafts"),
-                style = MaterialTheme.typography.headlineMedium,
-                color = Color.White,
-            )
+        // #2 LINKED HEADLINE — masked clip-slot vertical rolling typography (0.7s)
+        Box(Modifier.fillMaxWidth().clipToBounds()) {
+            AnimatedContent(
+                targetState = Pair(published, draftsCount),
+                transitionSpec = {
+                    (slideInVertically(tween(700, easing = SheetEase)) { it } + fadeIn(tween(420))) togetherWith
+                        (slideOutVertically(tween(580, easing = SheetEase)) { -it } + fadeOut(tween(280)))
+                },
+                label = "linked headline",
+            ) { (isPub, count) ->
+                Text(
+                    if (isPub) wording("已发布 $count 篇作品", "$count Published Articles")
+                    else wording("手头有 $count 篇草稿", "$count Active Drafts"),
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 27.sp),
+                    color = Color.White,
+                )
+            }
         }
         Row(
             Modifier
+                .pressScale(pillInteraction)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.16f))
-                .clickable(role = Role.Button, onClick = onOpenBadges)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .background(Color.Black.copy(alpha = 0.22f))
+                .clickable(
+                    interactionSource = pillInteraction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onOpenBadges,
+                )
+                .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.Star, null, Modifier.size(14.dp), tint = Color(0xffffd60a))
+            if (unlockedBadges.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
+                    unlockedBadges.forEach { badge ->
+                        BadgeMedalGraphic(badge.id, unlocked = true, size = 24.dp)
+                    }
+                }
+            }
             Text(
                 wording(
-                    "已解锁 ${stats.unlockedCount}/${stats.badges.size} 枚写作徽章 · 点击查看",
-                    "${stats.unlockedCount}/${stats.badges.size} badges unlocked · View",
+                    "已解锁 ${stats.unlockedCount}/${stats.badges.size} 枚徽章 · 查看 ›",
+                    "${stats.unlockedCount}/${stats.badges.size} badges · View ›",
                 ),
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White,
@@ -562,7 +604,7 @@ private fun HeroCalendarSlide(stats: WritingStats, onFillGap: () -> Unit) {
             Text(
                 wording("点空格直接补写", "Tap empty day to write"),
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.78f),
+                color = Color.White.copy(alpha = 0.82f),
             )
         }
         Row(Modifier.fillMaxWidth()) {
@@ -571,7 +613,7 @@ private fun HeroCalendarSlide(stats: WritingStats, onFillGap: () -> Unit) {
                     day,
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.7f),
+                    color = Color.White.copy(alpha = 0.72f),
                     textAlign = TextAlign.Center,
                 )
             }
@@ -579,61 +621,77 @@ private fun HeroCalendarSlide(stats: WritingStats, onFillGap: () -> Unit) {
         weeks.forEach { week ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 week.forEach { cell ->
-                    Box(Modifier.weight(1f).height(26.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.weight(1f).height(28.dp), contentAlignment = Alignment.Center) {
                         when {
                             cell.isFuture -> {
                                 Box(
                                     Modifier
                                         .size(6.dp)
-                                        .background(Color.White.copy(alpha = 0.18f), CircleShape),
+                                        .background(Color.White.copy(alpha = 0.2f), CircleShape),
                                 )
                             }
                             cell.hasEntry -> {
-                                Box(
-                                    Modifier
-                                        .size(22.dp)
-                                        .background(Color.White, CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        cell.date.dayOfMonth.toString(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xff1d7a46),
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
+                                CalendarDaySticker(
+                                    dayOfMonth = cell.date.dayOfMonth,
+                                    seed = cell.date.dayOfYear,
+                                    isToday = cell.isToday,
+                                )
                             }
                             else -> {
-                                // #4 FILL THE GAP — dashed circle with + on empty dates
-                                Box(
-                                    Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .clickable(role = Role.Button, onClick = onFillGap),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Canvas(Modifier.fillMaxSize()) {
-                                        drawCircle(
-                                            color = if (cell.isToday) Color.White else Color.White.copy(alpha = 0.5f),
-                                            style = Stroke(
-                                                width = if (cell.isToday) 1.5.dp.toPx() else 1.dp.toPx(),
-                                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
-                                            ),
-                                        )
-                                    }
-                                    Icon(
-                                        Icons.Default.Add,
-                                        wording("补写草稿", "Write for this day"),
-                                        Modifier.size(11.dp),
-                                        tint = Color.White.copy(alpha = if (cell.isToday) 1f else 0.72f),
-                                    )
-                                }
+                                // #4 FILL THE GAP — dashed circle + radial fill from center on tap
+                                EmptyCalendarSlot(isToday = cell.isToday, onFillGap = onFillGap)
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EmptyCalendarSlot(isToday: Boolean, onFillGap: () -> Unit) {
+    val wording = language()
+    val scope = rememberCoroutineScope()
+    val fillProgress = remember { Animatable(0f) }
+
+    Box(
+        Modifier
+            .size(24.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button) {
+                if (fillProgress.value == 0f) {
+                    scope.launch {
+                        fillProgress.animateTo(1f, tween(210, easing = SheetEase))
+                        onFillGap()
+                        fillProgress.snapTo(0f)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(
+                color = if (isToday) Color.White else Color.White.copy(alpha = 0.52f),
+                style = Stroke(
+                    width = if (isToday) 1.5.dp.toPx() else 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
+                ),
+            )
+            if (fillProgress.value > 0f) {
+                drawCircle(
+                    color = Color(0xffffd166),
+                    radius = (size.minDimension / 2f) * fillProgress.value,
+                )
+            }
+        }
+        Icon(
+            Icons.Default.Add,
+            wording("补写草稿", "Write for this day"),
+            Modifier.size(11.dp),
+            tint = if (fillProgress.value > 0.4f) Color(0xff14261c)
+            else Color.White.copy(alpha = if (isToday) 1f else 0.78f),
+        )
     }
 }
 
@@ -657,7 +715,7 @@ private fun HeroBadgesSlide(stats: WritingStats, onOpenBadges: () -> Unit) {
                 color = Color.White,
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.2f))
+                    .background(Color.White.copy(alpha = 0.24f))
                     .clickable(role = Role.Button, onClick = onOpenBadges)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
@@ -667,19 +725,14 @@ private fun HeroBadgesSlide(stats: WritingStats, onOpenBadges: () -> Unit) {
                 Column(
                     Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = if (badge.unlocked) 0.22f else 0.1f))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.Black.copy(alpha = if (badge.unlocked) 0.22f else 0.14f))
                         .clickable(role = Role.Button, onClick = onOpenBadges)
                         .padding(horizontal = 8.dp, vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Icon(
-                        if (badge.unlocked) Icons.Filled.Star else Icons.Filled.Create,
-                        null,
-                        Modifier.size(20.dp),
-                        tint = if (badge.unlocked) Color(0xffffd60a) else Color.White.copy(alpha = 0.55f),
-                    )
+                    BadgeMedalGraphic(badge.id, badge.unlocked, size = 38.dp)
                     Text(
                         if (wording.chinese) badge.titleZh else badge.titleEn,
                         style = MaterialTheme.typography.labelMedium,
@@ -690,7 +743,7 @@ private fun HeroBadgesSlide(stats: WritingStats, onOpenBadges: () -> Unit) {
                     Text(
                         if (wording.chinese) badge.progressTextZh else badge.progressTextEn,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.78f),
+                        color = Color.White.copy(alpha = 0.8f),
                         maxLines = 1,
                     )
                 }
@@ -707,12 +760,14 @@ private fun OverlapStatsBar(
 ) {
     val wording = language()
     val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(10.dp, RoundedCornerShape(16.dp), clip = false)
+            .pressScale(interaction, pressedScale = 0.98f)
+            .shadow(12.dp, RoundedCornerShape(16.dp), clip = false)
             .clip(RoundedCornerShape(16.dp))
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         color = colors.surfaceContainerLow,
         border = BorderStroke(0.5.dp, colors.outlineVariant),
@@ -784,16 +839,17 @@ private fun ScrimlessAchievementsSheet(
     val wording = language()
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val dismissThreshold = with(density) { 40.dp.toPx() }
-    var dragY by remember { mutableFloatStateOf(0f) }
+    val dragY = remember { Animatable(0f) }
 
     Surface(
         modifier = Modifier
             .widthIn(max = 680.dp)
             .fillMaxWidth()
-            .offset { IntOffset(0, dragY.roundToInt().coerceAtLeast(0)) }
-            .shadow(22.dp, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), clip = false),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            .offset { IntOffset(0, dragY.value.roundToInt().coerceAtLeast(0)) }
+            .shadow(24.dp, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp), clip = false),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
         color = colors.surfaceContainerLow,
         border = BorderStroke(0.5.dp, colors.outlineVariant),
     ) {
@@ -806,17 +862,21 @@ private fun ScrimlessAchievementsSheet(
                 .pointerInput(Unit) {
                     detectVerticalDragGestures(
                         onVerticalDrag = { _, delta ->
-                            dragY = (dragY + delta).coerceAtLeast(0f)
+                            scope.launch { dragY.snapTo((dragY.value + delta).coerceAtLeast(0f)) }
                         },
                         onDragEnd = {
-                            if (dragY > dismissThreshold) {
-                                dragY = 0f
+                            if (dragY.value > dismissThreshold) {
                                 onDismiss()
+                                scope.launch { dragY.snapTo(0f) }
                             } else {
-                                dragY = 0f
+                                scope.launch {
+                                    dragY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+                                }
                             }
                         },
-                        onDragCancel = { dragY = 0f },
+                        onDragCancel = {
+                            scope.launch { dragY.animateTo(0f, spring()) }
+                        },
                     )
                 }
                 .padding(horizontal = 18.dp, vertical = 10.dp),
@@ -858,7 +918,7 @@ private fun ScrimlessAchievementsSheet(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 280.dp)
+                    .heightIn(max = 310.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -874,7 +934,7 @@ private fun ScrimlessAchievementsSheet(
 
             Button(
                 onClick = onCompose,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 shape = RoundedCornerShape(12.dp),
             ) {
                 Icon(Icons.Default.Add, null, Modifier.size(18.dp))
@@ -888,41 +948,26 @@ private fun ScrimlessAchievementsSheet(
 private fun BadgeTile(badge: WritingBadge, modifier: Modifier = Modifier) {
     val wording = language()
     val colors = MaterialTheme.colorScheme
-    val accent = when (badge.id) {
-        BadgeId.FirstDraft -> colors.primary
-        BadgeId.ThousandChars -> colors.secondary
-        BadgeId.ThreeDayStreak -> colors.tertiary
-        BadgeId.SevenDayStreak -> colors.primary
-        BadgeId.VisualStory -> colors.secondary
-        BadgeId.FirstPublish -> colors.tertiary
-    }
+    val accent = badgeAccentColor(badge.id)
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = if (badge.unlocked) accent.copy(alpha = 0.1f) else colors.background,
+        shape = RoundedCornerShape(16.dp),
+        color = if (badge.unlocked) accent.copy(alpha = 0.09f) else colors.background,
+        border = BorderStroke(
+            0.5.dp,
+            if (badge.unlocked) accent.copy(alpha = 0.25f) else colors.outlineVariant,
+        ),
     ) {
         Column(
             Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    Modifier
-                        .size(28.dp)
-                        .background(if (badge.unlocked) accent else colors.surfaceContainerHigh, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (badge.unlocked) Icons.Filled.Star else Icons.Filled.Create,
-                        null,
-                        Modifier.size(15.dp),
-                        tint = if (badge.unlocked) Color.White else colors.onSurfaceVariant,
-                    )
-                }
+                BadgeMedalGraphic(badge.id, badge.unlocked, size = 40.dp)
                 Text(
                     if (badge.unlocked) wording("已解锁", "Unlocked")
                     else if (wording.chinese) badge.progressTextZh else badge.progressTextEn,

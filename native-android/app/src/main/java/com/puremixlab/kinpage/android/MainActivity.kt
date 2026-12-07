@@ -24,6 +24,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -227,12 +228,19 @@ private fun WorkspaceDock(
                 }
             }
 
+            val composeInteraction = remember { MutableInteractionSource() }
             Surface(
                 modifier = Modifier
                     .size(58.dp)
+                    .pressScale(composeInteraction, pressedScale = 0.90f)
                     .shadow(12.dp, CircleShape, clip = false)
                     .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onCompose),
+                    .clickable(
+                        interactionSource = composeInteraction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onCompose,
+                    ),
                 shape = CircleShape,
                 color = colors.primary,
                 contentColor = colors.onPrimary,
