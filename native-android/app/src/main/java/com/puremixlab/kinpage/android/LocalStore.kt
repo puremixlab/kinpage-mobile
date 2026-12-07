@@ -19,6 +19,8 @@ internal data class Draft(
     val publishedAt: Long?,
     val locked: Boolean,
     val preview: String = content.take(180),
+    val charCount: Int = content.trim().length,
+    val hasPhoto: Boolean = photo != null,
 )
 
 internal data class Publication(
@@ -120,11 +122,13 @@ internal class LocalStore(context: Context) : SQLiteOpenHelper(
 
     fun drafts(): List<Draft> = readableDatabase.queryRows("""
         SELECT id, title, '' AS content, NULL AS imageBase64, updatedAt, siteId, siteName, publishedAt,
-               substr(content, 1, 180) AS preview FROM drafts ORDER BY updatedAt DESC, id
+               substr(content, 1, 180) AS preview, length(trim(content)) AS charCount,
+               (imageBase64 IS NOT NULL) AS hasPhoto FROM drafts ORDER BY updatedAt DESC, id
     """.trimIndent(), read = Cursor::draft)
 
     fun draft(id: String): Draft? = readableDatabase.queryRows("""
-        SELECT *, substr(content, 1, 180) AS preview FROM drafts WHERE id = ?
+        SELECT *, substr(content, 1, 180) AS preview, length(trim(content)) AS charCount,
+               (imageBase64 IS NOT NULL) AS hasPhoto FROM drafts WHERE id = ?
     """.trimIndent(), arrayOf(id), Cursor::draft).firstOrNull()
 
     fun createDraft(from: Draft? = null): Draft {
@@ -348,6 +352,7 @@ private const val entryJoin = "FROM entries AS e JOIN subscriptions AS s ON s.id
 private fun Cursor.draft() = Draft(
     str("id"), str("title"), str("content"), nullable("imageBase64"), long("updatedAt"), nullable("siteName"),
     nullableLong("publishedAt"), nullable("siteId") != null, str("preview"),
+    long("charCount").toInt(), long("hasPhoto") == 1L,
 )
 
 private fun Cursor.publication(): Publication {

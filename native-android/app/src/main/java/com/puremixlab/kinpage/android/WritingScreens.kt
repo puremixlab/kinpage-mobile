@@ -6,9 +6,27 @@ import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,31 +35,41 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -53,20 +81,30 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -78,23 +116,48 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
+private val SheetEase = CubicBezierEasing(0.32f, 0.86f, 0.28f, 1f)
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun WritingHome(model: WorkspaceModel, edit: (String) -> Unit, desktops: () -> Unit, tasks: () -> Unit) {
+internal fun WritingHome(
+    model: WorkspaceModel,
+    edit: (String) -> Unit,
+    desktops: () -> Unit,
+    tasks: () -> Unit,
+    sheetOpen: Boolean,
+    onSheetChange: (Boolean) -> Unit,
+) {
     val wording = language()
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     var published by rememberSaveable { mutableStateOf(false) }
+    var heroPage by rememberSaveable { mutableIntStateOf(0) }
+    var edgeHint by remember { mutableStateOf<String?>(null) }
     val drafts = model.drafts.filter { (it.publishedAt != null) == published }
+    val stats = remember(model.drafts) { computeWritingStats(model.drafts) }
     val activeTaskCount = model.taskRows.count { row ->
         val status = row.task?.status
         row.local?.blocked != null || status == TaskStatus.failed ||
             (status != null && !status.finished) || (row.local != null && status == null)
+    }
+
+    LaunchedEffect(edgeHint) {
+        if (edgeHint != null) {
+            delay(1500)
+            edgeHint = null
+        }
     }
 
     PageHeader(wording("写作台", "Writing")) {
@@ -113,113 +176,169 @@ internal fun WritingHome(model: WorkspaceModel, edit: (String) -> Unit, desktops
     }
 
     Box(Modifier.fillMaxSize()) {
-        PaperList(Modifier.fillMaxSize(), bottomSpace = 90.dp, spacing = 14.dp) {
-            item {
-                SegmentedTabs(
-                    items = listOf(
-                        false to wording("草稿", "Drafts"),
-                        true to wording("已发布", "Published"),
-                    ),
-                    selected = published,
-                    onSelect = { published = it },
-                )
-            }
-            item { DesktopConnectionRow(model, desktops) }
-            if (drafts.isEmpty()) item {
-                if (published) EmptyPanel(
-                    title = wording("还没有发布记录", "No published articles"),
-                    body = wording("从这台手机发布的文章会显示在这里。", "Articles published from this phone appear here."),
-                    icon = Icons.AutoMirrored.Filled.List,
-                ) else EmptyPanel(
-                    title = wording("还没有草稿", "No drafts yet"),
-                    body = wording("新建草稿后离线保存在本机，随时同步桌面发布。", "Write offline on this device and publish via your desktop."),
-                    icon = Icons.Outlined.Edit,
-                )
-            } else {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                if (published) wording("已发布文章", "PUBLISHED") else wording("全部草稿", "DRAFTS"),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.onSurfaceVariant,
-                            )
-                            Text(
-                                wording("${drafts.size} 篇", "${drafts.size}"),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.onSurfaceVariant,
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                Modifier.widthIn(max = 680.dp).fillMaxWidth().fillMaxSize(),
+                contentPadding = PaddingValues(bottom = if (sheetOpen) 340.dp else 108.dp),
+            ) {
+                // #6 SWIPE THE HERO + #2 LINKED HEADLINE + #4 FILL THE GAP
+                item(key = "hero") {
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        SwipeableHeroCard(
+                            page = heroPage,
+                            published = published,
+                            draftsCount = drafts.size,
+                            stats = stats,
+                            edgeHint = edgeHint,
+                            onPageChange = { heroPage = it },
+                            onEdgeBounce = { atStart ->
+                                edgeHint = if (atStart) wording("已经是第一张", "Already at first")
+                                else wording("已经是最后一张", "Already at last")
+                            },
+                            onFillGap = { model.createDraft(opened = edit) },
+                            onOpenBadges = { onSheetChange(true) },
+                        )
+                    }
+                }
+
+                // #1 OVERLAP STATS (sticks to top on scroll, overlaps hero bottom edge at rest)
+                stickyHeader(key = "overlap-stats") {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(colors.background.copy(alpha = 0.94f))
+                            .padding(horizontal = 16.dp)
+                            .padding(top = 0.dp, bottom = 10.dp),
+                    ) {
+                        OverlapStatsBar(
+                            stats = stats,
+                            modifier = Modifier.offset(y = (-18).dp),
+                            onClick = { onSheetChange(!sheetOpen) },
+                        )
+                    }
+                }
+
+                item(key = "controls") {
+                    Column(
+                        Modifier.padding(horizontal = 16.dp).padding(bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SegmentedTabs(
+                            items = listOf(
+                                false to wording("草稿", "Drafts"),
+                                true to wording("已发布", "Published"),
+                            ),
+                            selected = published,
+                            onSelect = { published = it },
+                        )
+                        DesktopConnectionRow(model, desktops)
+                    }
+                }
+
+                if (drafts.isEmpty()) {
+                    item(key = "empty") {
+                        Box(Modifier.padding(horizontal = 16.dp)) {
+                            if (published) EmptyPanel(
+                                title = wording("还没有发布记录", "No published articles"),
+                                body = wording("从这台手机发布的文章会显示在这里。", "Articles published from this phone appear here."),
+                                icon = Icons.AutoMirrored.Filled.List,
+                            ) else EmptyPanel(
+                                title = wording("还没有草稿", "No drafts yet"),
+                                body = wording("点击右下角 + 或在月历空白处补写一篇新草稿。", "Tap + below or any empty calendar day to start writing."),
+                                icon = Icons.Outlined.Edit,
                             )
                         }
-                        KinCard(contentPadding = PaddingValues(0.dp)) {
-                            drafts.forEachIndexed { index, draft ->
-                                val dateFlags = if (DateUtils.isToday(draft.updatedAt)) DateUtils.FORMAT_SHOW_TIME
-                                    else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
-                                val timeLabel = DateUtils.formatDateTime(context, draft.updatedAt, dateFlags)
-                                val charCount = draft.content.trim().length
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable(role = Role.Button, onClick = { edit(draft.id) })
-                                        .padding(horizontal = 16.dp, vertical = 13.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Row(
-                                            Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                draft.title.ifBlank { wording("无标题草稿", "Untitled draft") },
-                                                Modifier.weight(1f),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = if (draft.title.isBlank()) colors.onSurfaceVariant else colors.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                timeLabel,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = colors.onSurfaceVariant,
-                                            )
+                    }
+                } else {
+                    item(key = "draft-list") {
+                        Column(
+                            Modifier.padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    if (published) wording("已发布文章", "PUBLISHED") else wording("全部草稿", "DRAFTS"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.onSurfaceVariant,
+                                )
+                                Text(
+                                    wording("${drafts.size} 篇", "${drafts.size}"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            KinCard(contentPadding = PaddingValues(0.dp)) {
+                                drafts.forEachIndexed { index, draft ->
+                                    val dateFlags = if (DateUtils.isToday(draft.updatedAt)) DateUtils.FORMAT_SHOW_TIME
+                                        else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+                                    val timeLabel = DateUtils.formatDateTime(context, draft.updatedAt, dateFlags)
+                                    val charCount = maxOf(draft.charCount, draft.content.trim().length)
+                                    val hasPhoto = draft.hasPhoto || draft.photo != null
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable(role = Role.Button, onClick = { edit(draft.id) })
+                                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    draft.title.ifBlank { wording("无标题草稿", "Untitled draft") },
+                                                    Modifier.weight(1f),
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = if (draft.title.isBlank()) colors.onSurfaceVariant else colors.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    timeLabel,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = colors.onSurfaceVariant,
+                                                )
+                                            }
+                                            if (draft.preview.isNotBlank()) {
+                                                Text(
+                                                    draft.preview.replace("\n", " ").trim(),
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    color = colors.onSurfaceVariant,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                )
+                                            }
+                                            val metaParts = buildList {
+                                                if (published) draft.siteName?.let(::add)
+                                                if (hasPhoto) add(wording("含配图", "Photo"))
+                                                if (charCount > 0) add(wording("$charCount 字", "$charCount chars"))
+                                            }
+                                            if (metaParts.isNotEmpty()) {
+                                                Text(
+                                                    metaParts.joinToString(" · "),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (published && draft.siteName != null) colors.primary else colors.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                         }
-                                        if (draft.preview.isNotBlank()) {
-                                            Text(
-                                                draft.preview.replace("\n", " ").trim(),
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                color = colors.onSurfaceVariant,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                            )
-                                        }
-                                        val metaParts = buildList {
-                                            if (published) draft.siteName?.let(::add)
-                                            if (draft.photo != null) add(wording("含配图", "Photo"))
-                                            if (charCount > 0) add(wording("$charCount 字", "$charCount chars"))
-                                        }
-                                        if (metaParts.isNotEmpty()) {
-                                            Text(
-                                                metaParts.joinToString(" · "),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (published && draft.siteName != null) colors.primary else colors.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            null,
+                                            Modifier.size(18.dp),
+                                            tint = colors.outline,
+                                        )
                                     }
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        null,
-                                        Modifier.size(18.dp),
-                                        tint = colors.outline,
-                                    )
+                                    if (index < drafts.lastIndex) KinDivider(insetStart = 16.dp)
                                 }
-                                if (index < drafts.lastIndex) KinDivider(insetStart = 16.dp)
                             }
                         }
                     }
@@ -227,27 +346,611 @@ internal fun WritingHome(model: WorkspaceModel, edit: (String) -> Unit, desktops
             }
         }
 
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .widthIn(max = 680.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+        // #3 SCRIMLESS SHEET — no dark overlay, background stays bright & scrollable, drag > 40dp to dismiss
+        AnimatedVisibility(
+            visible = sheetOpen,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(tween(550, easing = SheetEase)) { it },
+            exit = slideOutVertically(tween(420, easing = SheetEase)) { it },
         ) {
-            Button(
-                onClick = { model.createDraft(opened = edit) },
-                modifier = Modifier.align(Alignment.CenterEnd).heightIn(min = 48.dp),
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 11.dp),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp, pressedElevation = 1.dp),
-            ) {
-                Icon(Icons.Default.Add, null, Modifier.size(19.dp))
-                Text(
-                    wording("新建草稿", "New Draft"),
-                    Modifier.padding(start = 6.dp),
-                    style = MaterialTheme.typography.labelLarge,
+            ScrimlessAchievementsSheet(
+                stats = stats,
+                onDismiss = { onSheetChange(false) },
+                onCompose = {
+                    onSheetChange(false)
+                    model.createDraft(opened = edit)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SwipeableHeroCard(
+    page: Int,
+    published: Boolean,
+    draftsCount: Int,
+    stats: WritingStats,
+    edgeHint: String?,
+    onPageChange: (Int) -> Unit,
+    onEdgeBounce: (Boolean) -> Unit,
+    onFillGap: () -> Unit,
+    onOpenBadges: () -> Unit,
+) {
+    val wording = language()
+    val dark = isSystemInDarkTheme()
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val thresholdPx = with(density) { 44.dp.toPx() }
+    val dragX = remember { Animatable(0f) }
+
+    val gradient = when (page) {
+        0 -> if (dark) listOf(Color(0xff0b3566), Color(0xff132238)) else listOf(Color(0xff007aff), Color(0xff2563eb))
+        1 -> if (dark) listOf(Color(0xff133827), Color(0xff17251f)) else listOf(Color(0xff1d7a46), Color(0xff248a52))
+        else -> if (dark) listOf(Color(0xff4a300c), Color(0xff261d12)) else listOf(Color(0xffc97a00), Color(0xffe08b00))
+    }
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .offset { IntOffset(dragX.value.roundToInt(), 0) }
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.linearGradient(gradient))
+            .pointerInput(page) {
+                var totalDrag = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { totalDrag = 0f },
+                    onHorizontalDrag = { _, amount ->
+                        totalDrag += amount
+                        val atBoundary = (page == 0 && totalDrag > 0) || (page == 2 && totalDrag < 0)
+                        val damped = if (atBoundary) totalDrag * 0.22f else totalDrag * 0.45f
+                        scope.launch { dragX.snapTo(damped) }
+                    },
+                    onDragEnd = {
+                        when {
+                            totalDrag < -thresholdPx -> {
+                                if (page < 2) onPageChange(page + 1) else onEdgeBounce(false)
+                            }
+                            totalDrag > thresholdPx -> {
+                                if (page > 0) onPageChange(page - 1) else onEdgeBounce(true)
+                            }
+                        }
+                        scope.launch {
+                            dragX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch { dragX.animateTo(0f, spring()) }
+                    },
                 )
             }
+            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 36.dp),
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val tabs = listOf(
+                        wording("概览", "Overview"),
+                        wording("月历", "Calendar"),
+                        wording("徽章", "Badges"),
+                    )
+                    tabs.forEachIndexed { idx, label ->
+                        val active = idx == page
+                        Box(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(if (active) Color.White.copy(alpha = 0.24f) else Color.Transparent)
+                                .clickable(role = Role.Tab, onClick = { onPageChange(idx) })
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (active) Color.White else Color.White.copy(alpha = 0.72f),
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+                if (edgeHint != null) {
+                    Text(
+                        edgeHint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier
+                            .background(Color.Black.copy(alpha = 0.28f), CircleShape)
+                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                    )
+                } else {
+                    Text(
+                        wording("左右滑翻篇", "Swipe"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                    )
+                }
+            }
+
+            AnimatedContent(
+                targetState = page,
+                transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) },
+                label = "hero slide",
+            ) { activePage ->
+                when (activePage) {
+                    0 -> HeroOverviewSlide(published, draftsCount, stats, onOpenBadges)
+                    1 -> HeroCalendarSlide(stats, onFillGap)
+                    else -> HeroBadgesSlide(stats, onOpenBadges)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroOverviewSlide(
+    published: Boolean,
+    draftsCount: Int,
+    stats: WritingStats,
+    onOpenBadges: () -> Unit,
+) {
+    val wording = language()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            wording("保持书写节奏", "Keep your writing rhythm"),
+            style = MaterialTheme.typography.titleSmall,
+            color = Color.White.copy(alpha = 0.82f),
+        )
+        // #2 LINKED HEADLINE — this line slides vertically when switching Drafts / Published
+        AnimatedContent(
+            targetState = Pair(published, draftsCount),
+            transitionSpec = {
+                (slideInVertically(tween(650, easing = SheetEase)) { it } + fadeIn(tween(420))) togetherWith
+                    (slideOutVertically(tween(520, easing = SheetEase)) { -it } + fadeOut(tween(280)))
+            },
+            label = "linked headline",
+        ) { (isPub, count) ->
+            Text(
+                if (isPub) wording("已发布 $count 篇作品", "$count Published Articles")
+                else wording("手头有 $count 篇草稿", "$count Active Drafts"),
+                style = MaterialTheme.typography.headlineMedium,
+                color = Color.White,
+            )
+        }
+        Row(
+            Modifier
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.16f))
+                .clickable(role = Role.Button, onClick = onOpenBadges)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Star, null, Modifier.size(14.dp), tint = Color(0xffffd60a))
+            Text(
+                wording(
+                    "已解锁 ${stats.unlockedCount}/${stats.badges.size} 枚写作徽章 · 点击查看",
+                    "${stats.unlockedCount}/${stats.badges.size} badges unlocked · View",
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroCalendarSlide(stats: WritingStats, onFillGap: () -> Unit) {
+    val wording = language()
+    val weekdays = if (wording.chinese) listOf("一", "二", "三", "四", "五", "六", "日")
+        else listOf("M", "T", "W", "T", "F", "S", "S")
+    val weeks = remember(stats.calendar) { stats.calendar.chunked(7) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                wording("近 5 周写作日历", "5-Week Writing Calendar"),
+                style = MaterialTheme.typography.titleSmall,
+                color = Color.White,
+            )
+            Text(
+                wording("点空格直接补写", "Tap empty day to write"),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.78f),
+            )
+        }
+        Row(Modifier.fillMaxWidth()) {
+            weekdays.forEach { day ->
+                Text(
+                    day,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.7f),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        weeks.forEach { week ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                week.forEach { cell ->
+                    Box(Modifier.weight(1f).height(26.dp), contentAlignment = Alignment.Center) {
+                        when {
+                            cell.isFuture -> {
+                                Box(
+                                    Modifier
+                                        .size(6.dp)
+                                        .background(Color.White.copy(alpha = 0.18f), CircleShape),
+                                )
+                            }
+                            cell.hasEntry -> {
+                                Box(
+                                    Modifier
+                                        .size(22.dp)
+                                        .background(Color.White, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        cell.date.dayOfMonth.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xff1d7a46),
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                            else -> {
+                                // #4 FILL THE GAP — dashed circle with + on empty dates
+                                Box(
+                                    Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .clickable(role = Role.Button, onClick = onFillGap),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Canvas(Modifier.fillMaxSize()) {
+                                        drawCircle(
+                                            color = if (cell.isToday) Color.White else Color.White.copy(alpha = 0.5f),
+                                            style = Stroke(
+                                                width = if (cell.isToday) 1.5.dp.toPx() else 1.dp.toPx(),
+                                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f)),
+                                            ),
+                                        )
+                                    }
+                                    Icon(
+                                        Icons.Default.Add,
+                                        wording("补写草稿", "Write for this day"),
+                                        Modifier.size(11.dp),
+                                        tint = Color.White.copy(alpha = if (cell.isToday) 1f else 0.72f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroBadgesSlide(stats: WritingStats, onOpenBadges: () -> Unit) {
+    val wording = language()
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                wording("已解锁 ${stats.unlockedCount}/${stats.badges.size} 枚徽章", "${stats.unlockedCount}/${stats.badges.size} Badges"),
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+            )
+            Text(
+                wording("全部成就 ›", "View All ›"),
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.2f))
+                    .clickable(role = Role.Button, onClick = onOpenBadges)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            stats.badges.take(3).forEach { badge ->
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = if (badge.unlocked) 0.22f else 0.1f))
+                        .clickable(role = Role.Button, onClick = onOpenBadges)
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        if (badge.unlocked) Icons.Filled.Star else Icons.Filled.Create,
+                        null,
+                        Modifier.size(20.dp),
+                        tint = if (badge.unlocked) Color(0xffffd60a) else Color.White.copy(alpha = 0.55f),
+                    )
+                    Text(
+                        if (wording.chinese) badge.titleZh else badge.titleEn,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        if (wording.chinese) badge.progressTextZh else badge.progressTextEn,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.78f),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverlapStatsBar(
+    stats: WritingStats,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val wording = language()
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(10.dp, RoundedCornerShape(16.dp), clip = false)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(role = Role.Button, onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(0.5.dp, colors.outlineVariant),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 13.dp, horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StatColumn(
+                value = formatCompactNumber(stats.totalChars),
+                label = wording("累计字数", "Chars"),
+                accent = colors.primary,
+                modifier = Modifier.weight(1f),
+            )
+            Box(Modifier.width(0.5.dp).height(28.dp).background(colors.outlineVariant))
+            StatColumn(
+                value = wording("${stats.currentStreak}天", "${stats.currentStreak}d"),
+                label = wording("连续写作", "Streak"),
+                accent = colors.tertiary,
+                modifier = Modifier.weight(1f),
+            )
+            Box(Modifier.width(0.5.dp).height(28.dp).background(colors.outlineVariant))
+            StatColumn(
+                value = "${stats.unlockedCount}/${stats.badges.size}",
+                label = wording("徽章成就", "Badges"),
+                accent = colors.secondary,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatColumn(value: String, label: String, accent: Color, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            value,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = accent,
+            maxLines = 1,
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+
+private fun formatCompactNumber(value: Int): String = when {
+    value >= 10_000 -> String.format("%.1fw", value / 10_000f)
+    value >= 1_000 -> String.format("%.1fk", value / 1_000f)
+    else -> value.toString()
+}
+
+@Composable
+private fun ScrimlessAchievementsSheet(
+    stats: WritingStats,
+    onDismiss: () -> Unit,
+    onCompose: () -> Unit,
+) {
+    val wording = language()
+    val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val dismissThreshold = with(density) { 40.dp.toPx() }
+    var dragY by remember { mutableFloatStateOf(0f) }
+
+    Surface(
+        modifier = Modifier
+            .widthIn(max = 680.dp)
+            .fillMaxWidth()
+            .offset { IntOffset(0, dragY.roundToInt().coerceAtLeast(0)) }
+            .shadow(22.dp, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), clip = false),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(0.5.dp, colors.outlineVariant),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(
+                    WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                )
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onVerticalDrag = { _, delta ->
+                            dragY = (dragY + delta).coerceAtLeast(0f)
+                        },
+                        onDragEnd = {
+                            if (dragY > dismissThreshold) {
+                                dragY = 0f
+                                onDismiss()
+                            } else {
+                                dragY = 0f
+                            }
+                        },
+                        onDragCancel = { dragY = 0f },
+                    )
+                }
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .width(38.dp)
+                        .height(4.dp)
+                        .background(colors.outline.copy(alpha = 0.4f), CircleShape),
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        wording("写作记录与徽章成就", "Writing Stats & Badges"),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.onSurface,
+                    )
+                    Text(
+                        wording(
+                            "活跃 ${stats.activeDaysCount} 天 · 累计 ${stats.totalChars} 字 · 已发布 ${stats.publishedCount} 篇",
+                            "${stats.activeDaysCount} active days · ${stats.totalChars} chars · ${stats.publishedCount} published",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Close, wording("关闭", "Close"), tint = colors.onSurfaceVariant)
+                }
+            }
+
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 280.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                stats.badges.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        pair.forEach { badge ->
+                            BadgeTile(badge, Modifier.weight(1f))
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+
+            Button(
+                onClick = onCompose,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                Text(wording("继续写作，解锁下一枚徽章", "Write to unlock next badge"), Modifier.padding(start = 6.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BadgeTile(badge: WritingBadge, modifier: Modifier = Modifier) {
+    val wording = language()
+    val colors = MaterialTheme.colorScheme
+    val accent = when (badge.id) {
+        BadgeId.FirstDraft -> colors.primary
+        BadgeId.ThousandChars -> colors.secondary
+        BadgeId.ThreeDayStreak -> colors.tertiary
+        BadgeId.SevenDayStreak -> colors.primary
+        BadgeId.VisualStory -> colors.secondary
+        BadgeId.FirstPublish -> colors.tertiary
+    }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = if (badge.unlocked) accent.copy(alpha = 0.1f) else colors.background,
+    ) {
+        Column(
+            Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(28.dp)
+                        .background(if (badge.unlocked) accent else colors.surfaceContainerHigh, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (badge.unlocked) Icons.Filled.Star else Icons.Filled.Create,
+                        null,
+                        Modifier.size(15.dp),
+                        tint = if (badge.unlocked) Color.White else colors.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    if (badge.unlocked) wording("已解锁", "Unlocked")
+                    else if (wording.chinese) badge.progressTextZh else badge.progressTextEn,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (badge.unlocked) accent else colors.onSurfaceVariant,
+                )
+            }
+            Text(
+                if (wording.chinese) badge.titleZh else badge.titleEn,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (wording.chinese) badge.descZh else badge.descEn,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            LinearProgressIndicator(
+                progress = { badge.progress },
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                color = if (badge.unlocked) accent else colors.primary.copy(alpha = 0.55f),
+                trackColor = colors.surfaceContainer,
+            )
         }
     }
 }

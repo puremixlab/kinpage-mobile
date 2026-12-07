@@ -10,18 +10,25 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -44,12 +51,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -70,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -120,33 +128,55 @@ private enum class HomeTab(val outlinedIcon: ImageVector, val activeIcon: ImageV
 }
 
 @Composable
-private fun WorkspaceTabs(
+private fun WorkspaceDock(
     selected: HomeTab,
     writingAttention: Boolean,
     hasUnread: Boolean,
     onSelect: (HomeTab) -> Unit,
+    onCompose: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val wording = language()
     val colors = MaterialTheme.colorScheme
-    Surface(color = colors.surfaceContainerLow.copy(alpha = 0.96f)) {
-        Column(
-            Modifier.fillMaxWidth().windowInsetsPadding(
+    Box(
+        modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(
                 WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
-            ),
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.widthIn(max = 680.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            HorizontalDivider(thickness = 0.5.dp, color = colors.outlineVariant)
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .shadow(12.dp, CircleShape, clip = false),
+                shape = CircleShape,
+                color = colors.surfaceContainerLow.copy(alpha = 0.96f),
+                border = BorderStroke(0.5.dp, colors.outlineVariant),
+            ) {
                 Row(
-                    Modifier.widthIn(max = 680.dp).fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
                         .selectableGroup(),
                 ) {
                     HomeTab.entries.forEach { tab ->
                         val active = selected == tab
                         val tint by animateColorAsState(
                             if (active) colors.primary else colors.outline,
-                            animationSpec = tween(140),
-                            label = "ios tab tint",
+                            animationSpec = tween(150),
+                            label = "dock tab tint",
+                        )
+                        val pillBg by animateColorAsState(
+                            if (active) colors.primaryContainer.copy(alpha = 0.55f) else Color.Transparent,
+                            animationSpec = tween(150),
+                            label = "dock tab pill",
                         )
                         val label = when (tab) {
                             HomeTab.Writing -> wording("写作", "Writing")
@@ -161,26 +191,27 @@ private fun WorkspaceTabs(
                         Column(
                             Modifier
                                 .weight(1f)
-                                .heightIn(min = 50.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .heightIn(min = 48.dp)
+                                .clip(CircleShape)
+                                .background(pillBg)
                                 .selectable(selected = active, role = Role.Tab, onClick = { onSelect(tab) })
                                 .padding(vertical = 5.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Box(Modifier.size(width = 34.dp, height = 24.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(width = 30.dp, height = 22.dp), contentAlignment = Alignment.Center) {
                                 Icon(
                                     if (active) tab.activeIcon else tab.outlinedIcon,
                                     null,
-                                    Modifier.size(23.dp),
+                                    Modifier.size(21.dp),
                                     tint = tint,
                                 )
                                 if (showDot && !active) {
                                     Box(
                                         Modifier
                                             .align(Alignment.TopEnd)
-                                            .padding(end = 2.dp)
-                                            .size(7.dp)
+                                            .padding(end = 1.dp)
+                                            .size(6.dp)
                                             .background(colors.primary, CircleShape),
                                     )
                                 }
@@ -193,6 +224,25 @@ private fun WorkspaceTabs(
                             )
                         }
                     }
+                }
+            }
+
+            Surface(
+                modifier = Modifier
+                    .size(58.dp)
+                    .shadow(12.dp, CircleShape, clip = false)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onCompose),
+                shape = CircleShape,
+                color = colors.primary,
+                contentColor = colors.onPrimary,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Default.Add,
+                        wording("新建草稿", "New draft"),
+                        Modifier.size(26.dp),
+                    )
                 }
             }
         }
@@ -269,6 +319,7 @@ private fun KinpageWorkspace(model: WorkspaceModel, incomingLink: String?, consu
     var tabName by rememberSaveable { mutableStateOf(HomeTab.Writing.name) }
     var stack by rememberSaveable(stateSaver = pageStackSaver) { mutableStateOf(listOf(PageEntry(Destination(Page.Home)))) }
     var externalOffer by remember { mutableStateOf<PairingOffer?>(null) }
+    var sheetOpen by rememberSaveable { mutableStateOf(false) }
 
     val tab = HomeTab.valueOf(tabName)
     val current = stack.last()
@@ -351,10 +402,18 @@ private fun KinpageWorkspace(model: WorkspaceModel, incomingLink: String?, consu
     }
     val hasUnread = model.entries.any { !it.read }
 
+    val showDock = destination.page == Page.Home && !sheetOpen
+    val dockEase = CubicBezierEasing(0.32f, 0.86f, 0.28f, 1f)
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = {
-            SnackbarHost(messages, Modifier.imePadding().padding(horizontal = 12.dp, vertical = 6.dp)) { data ->
+            SnackbarHost(
+                messages,
+                Modifier
+                    .imePadding()
+                    .padding(horizontal = 14.dp, vertical = if (showDock) 82.dp else 10.dp),
+            ) { data ->
                 Snackbar(
                     snackbarData = data,
                     shape = RoundedCornerShape(14.dp),
@@ -364,94 +423,120 @@ private fun KinpageWorkspace(model: WorkspaceModel, incomingLink: String?, consu
                 )
             }
         },
-        bottomBar = {
-            if (destination.page == Page.Home) {
-                WorkspaceTabs(tab, writingAttention, hasUnread) { selected ->
-                    if (currentPage().entry.destination.page == Page.Home) tabName = selected.name
-                }
-            }
-        },
     ) { insets ->
-        Column(Modifier.padding(insets).consumeWindowInsets(insets).fillMaxSize().imePadding()) {
-            if (!model.ready) {
-                PageHeader(wording("写作台", "Writing desk"))
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
-                        Modifier.size(28.dp),
-                        strokeWidth = 2.5.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.padding(insets).consumeWindowInsets(insets).fillMaxSize().imePadding()) {
+                if (!model.ready) {
+                    PageHeader(wording("写作台", "Writing desk"))
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            Modifier.size(28.dp),
+                            strokeWidth = 2.5.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    return@Column
                 }
-                return@Column
-            }
-            AnimatedContent(
-                targetState = visiblePage,
-                modifier = Modifier.fillMaxSize(),
-                contentKey = VisiblePage::key,
-                transitionSpec = {
-                    val step = targetState.depth.compareTo(initialState.depth) * if (rtl) -1 else 1
-                    val enter = fadeIn(tween(180))
-                    val exit = fadeOut(tween(150))
-                    if (step == 0) enter togetherWith exit
-                    else (enter + slideInHorizontally(tween(240)) { it * step / 4 }) togetherWith
-                        (exit + slideOutHorizontally(tween(220)) { -it * step / 8 })
-                },
-                label = "workspace destination",
-            ) { frame ->
-                val change = frame.entry.destination
-                val outgoing = if (frame.key == visiblePage.key) Modifier
-                    else Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                pageState.SaveableStateProvider(frame.key) {
-                    Column(Modifier.fillMaxSize().then(outgoing)) {
-                        val goBack = { back(frame) }
-                        fun open(next: Page, draft: String? = null) {
-                            go(Destination(next, draftId = draft), frame)
-                        }
-                        when (change.page) {
-                            Page.Home -> when (frame.tab) {
-                                HomeTab.Writing -> WritingHome(
-                                    model, { open(Page.Editor, it) }, { open(Page.Desktops) }, { open(Page.Tasks) },
-                                )
-                                HomeTab.Reading -> ReadingHome(model, { open(Page.AddFeed) }, { open(Page.Subscriptions) }) {
-                                    go(Destination(Page.Entry, article = it), frame)
+                AnimatedContent(
+                    targetState = visiblePage,
+                    modifier = Modifier.fillMaxSize(),
+                    contentKey = VisiblePage::key,
+                    transitionSpec = {
+                        val step = targetState.depth.compareTo(initialState.depth) * if (rtl) -1 else 1
+                        val enter = fadeIn(tween(180))
+                        val exit = fadeOut(tween(150))
+                        if (step == 0) enter togetherWith exit
+                        else (enter + slideInHorizontally(tween(240)) { it * step / 4 }) togetherWith
+                            (exit + slideOutHorizontally(tween(220)) { -it * step / 8 })
+                    },
+                    label = "workspace destination",
+                ) { frame ->
+                    val change = frame.entry.destination
+                    val outgoing = if (frame.key == visiblePage.key) Modifier
+                        else Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                    pageState.SaveableStateProvider(frame.key) {
+                        Column(Modifier.fillMaxSize().then(outgoing)) {
+                            val goBack = { back(frame) }
+                            fun open(next: Page, draft: String? = null) {
+                                go(Destination(next, draftId = draft), frame)
+                            }
+                            when (change.page) {
+                                Page.Home -> when (frame.tab) {
+                                    HomeTab.Writing -> WritingHome(
+                                        model = model,
+                                        edit = { open(Page.Editor, it) },
+                                        desktops = { open(Page.Desktops) },
+                                        tasks = { open(Page.Tasks) },
+                                        sheetOpen = sheetOpen,
+                                        onSheetChange = { sheetOpen = it },
+                                    )
+                                    HomeTab.Reading -> ReadingHome(model, { open(Page.AddFeed) }, { open(Page.Subscriptions) }) {
+                                        go(Destination(Page.Entry, article = it), frame)
+                                    }
+                                    HomeTab.Settings -> SettingsHome(model, { open(Page.Desktops) }, { open(Page.Subscriptions) })
                                 }
-                                HomeTab.Settings -> SettingsHome(model, { open(Page.Desktops) }, { open(Page.Subscriptions) })
-                            }
-                            Page.Desktops -> DesktopScreen(model, goBack, {
-                                if (currentPage().key == frame.key) {
-                                    externalOffer = null
-                                    open(Page.Pair)
+                                Page.Desktops -> DesktopScreen(model, goBack, {
+                                    if (currentPage().key == frame.key) {
+                                        externalOffer = null
+                                        open(Page.Pair)
+                                    }
+                                }, { open(Page.Direct) })
+                                Page.Pair -> PairScreen(model, externalOffer, goBack)
+                                Page.Direct -> DirectScreen(model, goBack)
+                                Page.Editor -> change.draftId?.let { id ->
+                                    DraftScreen(model, id, goBack, {
+                                        if (model.activeDevice == null) open(Page.Desktops) else open(Page.Target, id)
+                                    }, { open(Page.Publication, id) }, { open(Page.Editor, it) })
                                 }
-                            }, { open(Page.Direct) })
-                            Page.Pair -> PairScreen(model, externalOffer, goBack)
-                            Page.Direct -> DirectScreen(model, goBack)
-                            Page.Editor -> change.draftId?.let { id ->
-                                DraftScreen(model, id, goBack, {
-                                    if (model.activeDevice == null) open(Page.Desktops) else open(Page.Target, id)
-                                }, { open(Page.Publication, id) }, { open(Page.Editor, it) })
-                            }
-                            Page.Target -> change.draftId?.let { id ->
-                                TargetScreen(model, id, goBack, { open(Page.Desktops) }) {
-                                    go(Destination(Page.Publication, draftId = id), frame, replace = true)
+                                Page.Target -> change.draftId?.let { id ->
+                                    TargetScreen(model, id, goBack, { open(Page.Desktops) }) {
+                                        go(Destination(Page.Publication, draftId = id), frame, replace = true)
+                                    }
                                 }
+                                Page.Tasks -> TasksScreen(model, goBack, { open(Page.Desktops) }) { item ->
+                                    val local = item.local
+                                    val task = item.target
+                                    if (local != null) open(Page.Publication, local.draftId)
+                                    else if (task != null) go(Destination(Page.Task, task = task), frame)
+                                }
+                                Page.Task, Page.Publication -> {
+                                    val local = change.draftId?.let(model::task)
+                                    val task = local?.target?.let(model::task) ?: local ?: change.task?.let(model::task)
+                                    TaskScreen(model, task, goBack, { open(Page.Editor, it) })
+                                }
+                                Page.Subscriptions -> SubscriptionsScreen(model, goBack, { open(Page.AddFeed) })
+                                Page.AddFeed -> AddFeedScreen(model, goBack)
+                                Page.Entry -> EntryScreen(model, change.article?.subscriptionId, change.article?.id, goBack)
                             }
-                            Page.Tasks -> TasksScreen(model, goBack, { open(Page.Desktops) }) { item ->
-                                val local = item.local
-                                val task = item.target
-                                if (local != null) open(Page.Publication, local.draftId)
-                                else if (task != null) go(Destination(Page.Task, task = task), frame)
-                            }
-                            Page.Task, Page.Publication -> {
-                                val local = change.draftId?.let(model::task)
-                                val task = local?.target?.let(model::task) ?: local ?: change.task?.let(model::task)
-                                TaskScreen(model, task, goBack, { open(Page.Editor, it) })
-                            }
-                            Page.Subscriptions -> SubscriptionsScreen(model, goBack, { open(Page.AddFeed) })
-                            Page.AddFeed -> AddFeedScreen(model, goBack)
-                            Page.Entry -> EntryScreen(model, change.article?.subscriptionId, change.article?.id, goBack)
                         }
                     }
                 }
+            }
+
+            AnimatedVisibility(
+                visible = showDock && model.ready,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically(tween(340, easing = dockEase)) { it } + fadeIn(tween(220)),
+                exit = slideOutVertically(tween(280, easing = dockEase)) { it } + fadeOut(tween(180)),
+            ) {
+                WorkspaceDock(
+                    selected = tab,
+                    writingAttention = writingAttention,
+                    hasUnread = hasUnread,
+                    onSelect = { selected ->
+                        if (currentPage().entry.destination.page == Page.Home) {
+                            sheetOpen = false
+                            tabName = selected.name
+                        }
+                    },
+                    onCompose = {
+                        sheetOpen = false
+                        tabName = HomeTab.Writing.name
+                        model.createDraft { createdId ->
+                            go(Destination(Page.Editor, draftId = createdId))
+                        }
+                    },
+                )
             }
         }
     }

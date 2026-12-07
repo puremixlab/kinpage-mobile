@@ -112,7 +112,7 @@ internal fun ReadingHome(model: WorkspaceModel, add: () -> Unit, subscriptions: 
     }
     if (model.readingBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
 
-    PaperList(spacing = 14.dp) {
+    PaperList(bottomSpace = 108.dp, spacing = 14.dp) {
         item {
             SegmentedTabs(
                 items = listOf(

@@ -366,9 +366,10 @@ internal fun SettingsHome(model: WorkspaceModel, desktops: () -> Unit, subscript
     val sourceCount = model.sources.size
     val entryCount = model.entries.size
     val active = model.activeDevice
+    val stats = remember(model.drafts) { computeWritingStats(model.drafts) }
 
     PageHeader(wording("设置", "Settings"))
-    PaperPage(spacing = 18.dp, topSpace = 8.dp) {
+    PaperPage(spacing = 18.dp, topSpace = 8.dp, bottomSpace = 108.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Section(wording("桌面与阅读", "Sync & Reading"))
             KinCard(contentPadding = PaddingValues(0.dp)) {
@@ -444,6 +445,15 @@ internal fun SettingsHome(model: WorkspaceModel, desktops: () -> Unit, subscript
                 ) {
                     Text(wording("本地草稿与文章", "Local drafts"), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
                     Text(wording("$draftCount 篇", "$draftCount"), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                }
+                KinDivider(insetStart = 16.dp)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(wording("已解锁写作徽章", "Writing badges"), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+                    Text("${stats.unlockedCount}/${stats.badges.size}", style = MaterialTheme.typography.bodyMedium, color = colors.primary, fontWeight = FontWeight.SemiBold)
                 }
                 KinDivider(insetStart = 16.dp)
                 Row(
